@@ -17,28 +17,37 @@ namespace tiny_lsm {
 class SstIterator;
 
 /**
- * SST文件的结构, 参考自 https://skyzh.github.io/mini-lsm/week1-04-sst.html
- * ------------------------------------------------------------------------
- * |         Block Section         |  Meta Section | Extra                |
- * ------------------------------------------------------------------------
- * | data block | ... | data block |    metadata   | metadata offset (32) |
- * ------------------------------------------------------------------------
-
- * 其中, metadata 是一个数组加上一些描述信息, 数组每个元素由一个 BlockMeta
- 编码形成 MetaEntry, MetaEntry 结构如下:
- * ---------------------------------------------------------------------------------------------------
- * | offset(32) | 1st_key_len(16) | 1st_key(1st_key_len) | last_key_len(16) |
- last_key(last_key_len) |
- * ---------------------------------------------------------------------------------------------------
-
- * Meta Section 的结构如下:
- * ---------------------------------------------------------------
- * | num_entries (32) | MetaEntry | ... | MetaEntry | Hash (32) |
- * ---------------------------------------------------------------
- * 其中, num_entries 表示 metadata 数组的长度, Hash 是 metadata
- 数组的哈希值(只包括数组部分, 不包括 num_entries ), 用于校验 metadata 的完整性
+ * @section sst_file_structure SST文件结构
+ * 参考自 https://skyzh.github.io/mini-lsm/week1-04-sst.html
+ *
+ * @verbatim
+ ------------------------------------------------------------------------
+ |         Block Section         |  Meta Section | Extra                |
+ ------------------------------------------------------------------------
+ | data block | ... | data block |    metadata   | metadata offset (32) |
+ ------------------------------------------------------------------------
+  @endverbatim
+ *
+ * - Block Section: 多个数据块
+ * - Meta Section: 元数据数组和描述信息
+ * - Extra: 元数据偏移量
+ *
+ * 每个 MetaEntry 结构如下：
+ * @verbatim
+ ---------------------------------------------------------------------------------------------------
+ | offset(32) | 1st_key_len(16) | 1st_key(1st_key_len) | last_key_len(16) | last_key(last_key_len) |
+ ---------------------------------------------------------------------------------------------------
+  @endverbatim
+ *
+ * Meta Section 结构如下：
+ * @verbatim
+ ---------------------------------------------------------------
+ | num_entries (32) | MetaEntry | ... | MetaEntry | Hash (32) |
+ ---------------------------------------------------------------
+  @endverbatim
+ * - num_entries: metadata 数组长度
+ * - Hash: metadata 数组的哈希值（不包括 num_entries），用于校验完整性
  */
-
 class SST : public std::enable_shared_from_this<SST> {
   friend class SSTBuilder;
   friend std::optional<std::pair<SstIterator, SstIterator>> sst_iters_monotony_predicate(
