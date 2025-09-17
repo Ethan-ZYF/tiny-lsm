@@ -9,22 +9,27 @@
 #include <utility>
 #include <vector>
 
-/***
-Refer to https://skyzh.github.io/mini-lsm/week1-03-block.html for memory layout
+/**
+ * @section block_layout Block 内存布局
+ * 参考: https://skyzh.github.io/mini-lsm/week1-03-block.html
+ *
+ * @verbatim
+ -----------------------------------------------------------------------------
+ |             Data Section           |      Offset Section |     Extra      |
+ -----------------------------------------------------------------------------
+ |Entry#1|Entry#2|...|Entry#N|Offset#1|Offset#2|...|Offset#N|num_of_elements |
+ -----------------------------------------------------------------------------
 
------------------------------------------------------------------------------
-|             Data Section           |      Offset Section |     Extra      |
------------------------------------------------------------------------------
-|Entry#1|Entry#2|...|Entry#N|Offset#1|Offset#2|...|Offset#N|num_of_elements |
------------------------------------------------------------------------------
-
----------------------------------------------------------------------
-|                           Entry #1 |                          ... |
---------------------------------------------------------------|-----|
-|key_len (2B)|key(keylen)|val_len(2B)|val(vallen)|tranc_id(8B)| ... |
----------------------------------------------------------------------
-
-*/
+ 每个 Entry 的结构如下：
+ ---------------------------------------------------------------------
+ |key_len (2B)|key(keylen)|val_len(2B)|val(vallen)|tranc_id(8B)| ... |
+ ---------------------------------------------------------------------
+ @endverbatim
+ *
+ * - Data Section: 顺序存储所有 Entry
+ * - Offset Section: 每个 Entry 的起始偏移量 (2B)
+ * - Extra: Entry 数量 (2B)
+ */
 
 namespace tiny_lsm {
 class BlockIterator;
