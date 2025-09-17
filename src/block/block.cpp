@@ -14,7 +14,6 @@ namespace tiny_lsm {
 Block::Block(size_t capacity) : capacity(capacity) {}
 
 std::vector<uint8_t> Block::encode() {
-  // TODO Lab 3.1 编码单个类实例形成一段字节数组
   // 1. Reserve space for the final byte vector.
   // The total size is the size of the data, plus the size of all offsets in bytes,
   // plus the size of the 'num_of_elements' field.

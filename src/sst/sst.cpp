@@ -19,7 +19,6 @@ namespace tiny_lsm {
 // **************************************************
 
 std::shared_ptr<SST> SST::open(size_t sst_id, FileObj file, std::shared_ptr<BlockCache> block_cache) {
-  // TODO Lab 3.6 打开一个SST文件, 返回一个描述类
   auto sst = std::make_shared<SST>();
   sst->file = std::move(file);
   sst->sst_id = sst_id;
@@ -92,7 +91,6 @@ std::shared_ptr<SST> SST::create_sst_with_meta_only(size_t sst_id, size_t file_s
 }
 
 std::shared_ptr<Block> SST::read_block(size_t block_idx) {
-  // TODO: Lab 3.6 根据 block 的 id 读取一个 `Block`
   if (block_idx >= meta_entries.size()) {
     throw std::out_of_range("Block index out of range");
   }
@@ -115,7 +113,6 @@ std::shared_ptr<Block> SST::read_block(size_t block_idx) {
 
 size_t SST::find_block_idx(const std::string& key) {
   // 先在布隆过滤器判断key是否存在
-  // TODO: Lab 3.6 二分查找
   // ? 给定一个 `key`, 返回其所属的 `block` 的索引
   // ? 如果没有找到包含该 `key` 的 Block，返回-1
   if (bloom_filter != nullptr && !bloom_filter->possibly_contains(key)) {
@@ -179,7 +176,6 @@ size_t SST::get_sst_id() const {
 }
 
 SstIterator SST::begin(uint64_t tranc_id) {
-  // TODO: Lab 3.6 返回起始位置迭代器
   if (meta_entries.empty()) {
     return end();
   }
@@ -195,7 +191,6 @@ SstIterator SST::begin(uint64_t tranc_id) {
 }
 
 SstIterator SST::end() {
-  // TODO: Lab 3.6 返回终止位置迭代器
   return SstIterator(nullptr, "", 0);
 }
 
@@ -220,7 +215,6 @@ SSTBuilder::SSTBuilder(size_t block_size, bool has_bloom) : block(block_size) {
 }
 
 void SSTBuilder::add(const std::string& key, const std::string& value, uint64_t tranc_id) {
-  // TODO: Lab 3.5 添加键值对
   // ? 注意更新 `first_key` 和 `last_key`
   // ? 注意更新 `min_tranc_id_` 和 `max_tranc_id_
   if (first_key.empty()) {
@@ -256,7 +250,6 @@ size_t SSTBuilder::estimated_size() const {
 }
 
 void SSTBuilder::finish_block() {
-  // TODO: Lab 3.5 构建块
   // ? 当 add
   auto old_block = block.encode();
   size_t offset = data.size();
@@ -271,7 +264,6 @@ void SSTBuilder::finish_block() {
 
 std::shared_ptr<SST> SSTBuilder::build(size_t sst_id, const std::string& path,
                                        std::shared_ptr<BlockCache> block_cache) {
-  // TODO 3.5 构建一个SST
   // ? 将剩余的 block 写入 data
   if (!block.is_empty()) {
     finish_block();

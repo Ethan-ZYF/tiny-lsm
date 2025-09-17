@@ -20,7 +20,6 @@ namespace tiny_lsm {
 //   predicate: 单调谓词函数, 对 key 进行判断
 std::optional<std::pair<SstIterator, SstIterator>> sst_iters_monotony_predicate(
     std::shared_ptr<SST> sst, uint64_t tranc_id, std::function<int(const std::string&)> predicate) {
-  // TODO: Lab 3.7 实现谓词查询功能
   // 最终区间的 begin/end 迭代器
   std::optional<SstIterator> final_begin = std::nullopt;
   std::optional<SstIterator> final_end = std::nullopt;
@@ -90,7 +89,6 @@ void SstIterator::set_block_it(std::shared_ptr<BlockIterator> it) {
 
 // 定位到 SST 的第一个 key
 void SstIterator::seek_first() {
-  // TODO: Lab 3.6 将迭代器定位到第一个key
   if (m_sst == nullptr || m_sst->num_blocks() == 0) {
     m_block_it = nullptr;
     return;
@@ -105,7 +103,6 @@ void SstIterator::seek_first() {
 
 // 定位到指定 key
 void SstIterator::seek(const std::string& key) {
-  // TODO: Lab 3.6 将迭代器定位到指定key的位置
   if (!m_sst) {
     m_block_it = nullptr;
     return;
@@ -116,7 +113,6 @@ void SstIterator::seek(const std::string& key) {
     m_block_idx = m_sst->find_block_idx(key);
     if (m_block_idx == -1 || m_block_idx >= m_sst->num_blocks()) {
       // 置为 end
-      // TODO: 这个边界情况需要添加单元测试
       m_block_it = nullptr;
       m_block_idx = m_sst->num_blocks();
       return;
@@ -158,7 +154,6 @@ std::string SstIterator::value() {
 
 // 迭代器自增: 移动到下一个元素
 BaseIterator& SstIterator::operator++() {
-  // TODO: Lab 3.6 实现迭代器自增
   if (!m_block_it) {  // 添加空指针检查
     return *this;
   }
@@ -206,13 +201,11 @@ bool SstIterator::operator==(const BaseIterator& other) const {
 
 // 比较两个迭代器是否不相等
 bool SstIterator::operator!=(const BaseIterator& other) const {
-  // TODO: Lab 3.6 实现迭代器比较
   return !(*this == other);
 }
 
 // 迭代器解引用: 获取当前元素
 SstIterator::value_type SstIterator::operator*() const {
-  // TODO: Lab 3.6 实现迭代器解引用
   if (!m_block_it) {
     throw std::runtime_error("Iterator is invalid");
   }
