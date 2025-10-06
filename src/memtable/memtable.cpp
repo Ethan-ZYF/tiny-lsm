@@ -280,9 +280,7 @@ void MemTable::frozen_cur_table_() {
 }
 
 void MemTable::frozen_cur_table() {
-  spdlog::trace(
-      "MemTable--frozen_cur_table(): Acquiring locks and freezing "
-      "current table");
+  spdlog::trace("MemTable--frozen_cur_table(): Acquiring locks and freezing current table");
 
   std::unique_lock<std::shared_mutex> lock1(cur_mtx);
   std::unique_lock<std::shared_mutex> lock2(frozen_mtx);
