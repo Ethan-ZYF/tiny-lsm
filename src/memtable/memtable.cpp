@@ -9,7 +9,6 @@
 #include <utility>
 #include <vector>
 #include "../../include/config/config.h"
-#include "../../include/consts.h"
 #include "../../include/iterator/iterator.h"
 #include "../../include/skiplist/skiplist.h"
 #include "../../include/sst/sst.h"
@@ -243,7 +242,6 @@ std::shared_ptr<SST> MemTable::flush_last(SSTBuilder& builder, std::string& sst_
     // 如果当前表为空，直接返回nullptr
     if (current_table->get_size() == 0) {
       spdlog::debug("MemTable--flush_last(): Current table is empty, returning null");
-
       return nullptr;
     }
     // 将当前表加入到frozen_tables头部

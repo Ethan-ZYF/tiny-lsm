@@ -1,0 +1,119 @@
+/**
+ * @page lsm_iterators_page LSM Iterator Documentation
+ * @brief Comprehensive documentation for LSM Tree Iterator System
+ *
+ * @section iterator_overview Iterator Overview
+ * The TinyLSM iterator system provides a unified interface for traversing data
+ * across different storage layers of the LSM tree. The system uses polymorphic
+ * design patterns to allow seamless iteration over MemTables, SSTables, and
+ * merged views.
+ *
+ * @section iterator_hierarchy Iterator Hierarchy
+ * @dot
+ * digraph IteratorHierarchy {
+ *     rankdir=TB;
+ *     node [shape=box, style=rounded];
+ *
+ *     BaseIterator [label="BaseIterator\n(Abstract Base)", fillcolor=lightblue];
+ *     HeapIterator [label="HeapIterator\n(Merge Iterator)"];
+ *     TwoMergeIterator [label="TwoMergeIterator\n(Binary Merge)"];
+ *     SstIterator [label="SstIterator\n(SST Traversal)"];
+ *     MemTableIterator [label="MemTableIterator\n(Memory Table)"];
+ *     LevelIterator [label="LevelIterator\n(LSM Level)"];
+ *     ConcactIterator [label="ConcactIterator\n(Sequential)"];
+ *
+ *     BaseIterator -> HeapIterator;
+ *     BaseIterator -> TwoMergeIterator;
+ *     BaseIterator -> SstIterator;
+ *     BaseIterator -> MemTableIterator;
+ *     BaseIterator -> LevelIterator;
+ *     BaseIterator -> ConcactIterator;
+ * }
+ * @enddot
+ *
+ * @section iterator_types Iterator Types
+ * @subsection base_iterator BaseIterator
+ * Abstract base class defining the common interface for all iterators.
+ * Provides standard iterator operations and LSM-specific functionality.
+ *
+ * @subsection heap_iterator HeapIterator
+ * Merge iterator that combines multiple sorted iterators using a min-heap.
+ * Essential for compaction operations and creating unified views across levels.
+ *
+ * @subsection two_merge_iterator TwoMergeIterator
+ * Specialized iterator for merging exactly two sorted iterators.
+ * Used in two-way merge scenarios like L0-L1 compaction.
+ *
+ * @subsection sst_iterator SstIterator
+ * Iterator for traversing individual SSTable files.
+ * Handles block-level access and bloom filter optimization.
+ *
+ * @subsection level_iterator LevelIterator
+ * Iterator for entire LSM levels, combining all SSTables in a level.
+ * Handles level-specific ordering and deduplication.
+ *
+ * @subsection concat_iterator ConcactIterator
+ * Sequential iterator that concatenates multiple iterators end-to-end.
+ * Used for combining non-overlapping SST ranges.
+ *
+ * @section iterator_design Design Principles
+ * - **Polymorphic Design**: All iterators inherit from BaseIterator
+ * - **Lazy Evaluation**: Values are computed only when needed
+ * - **Transaction Awareness**: Built-in MVCC support
+ * - **Memory Efficient**: Minimal memory footprint for large datasets
+ * - **Thread Safety**: Iterator instances are not thread-safe, but creation is
+ *
+ * @section iterator_usage Usage Patterns
+ * @subsection sequential_access Sequential Access
+ * @code
+ * auto iter = lsm.begin(tranc_id);
+ * auto end = lsm.end();
+ * for (; iter != end; ++iter) {
+ *     auto [key, value] = *iter;
+ *     // Process key-value pair
+ * }
+ * @endcode
+ *
+ * @subsection range_queries Range Queries
+ * @code
+ * auto result = lsm.lsm_iters_monotony_predicate(tranc_id,
+ *     [](const std::string& key) {
+ *         return key.compare("start") >= 0 && key.compare("end") <= 0 ? 0 :
+ *                key.compare("start") < 0 ? -1 : 1;
+ *     });
+ * if (result.has_value()) {
+ *     auto [begin, end] = result.value();
+ *     // Iterate over range
+ * }
+ * @endcode
+ *
+ * @section performance_performance Performance Characteristics
+ * - **HeapIterator**: O(N log K) where N is total items, K is number of input iterators
+ * - **TwoMergeIterator**: O(N) linear time
+ * - **SstIterator**: O(log B) per operation where B is number of blocks
+ * - **LevelIterator**: O(L log S) where L is level number, S is SST count
+ *
+ * @section memory_management Memory Management
+ * - **Shared Ownership**: Uses std::shared_ptr for safe iterator sharing
+ * - **Lazy Evaluation**: Minimal memory usage through on-demand computation
+ * - **Caching**: Strategic caching of current values for performance
+ * - **Resource Cleanup**: Automatic cleanup when iterators go out of scope
+ *
+ * @see BaseIterator for the abstract base class
+ * @see HeapIterator for merge operations
+ * @see SstIterator for SST traversal
+ * @see LevelIterator for level-wise iteration
+ */
+
+/**
+ * @file iterator.h
+ * @brief Core iterator interfaces and implementations
+ *
+ * This file defines the iterator hierarchy for the LSM tree including:
+ * - BaseIterator: Abstract base for all iterators
+ * - HeapIterator: Merge iterator for multiple streams
+ * - SearchItem: Helper structure for merge operations
+ * - IteratorType: Enumeration of iterator types
+ *
+ * @ingroup lsm_iterators
+ */

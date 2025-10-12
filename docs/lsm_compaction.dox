@@ -1,0 +1,132 @@
+/**
+ * @page lsm_compaction_page LSM Compaction Documentation
+ * @brief Comprehensive documentation for LSM Tree Compaction System
+ *
+ * @section compaction_overview Compaction Overview
+ * The TinyLSM compaction system is responsible for merging and optimizing
+ * data across different levels of the LSM tree. It reduces space amplification,
+ * removes deleted data, and maintains query performance by controlling the
+ * number of SST files at each level.
+ *
+ * @section compaction_strategy Compaction Strategy
+ * TinyLSM implements a **leveled compaction** strategy with the following characteristics:
+ * - **Size-Tiered Levels**: Each level is 10x larger than the previous (configurable)
+ * - **Full Compaction**: Entire levels are compacted together
+ * - **Recursive Process**: Compaction of level N may trigger compaction of level N+1
+ * - **Space Amplification**: Target of 1.11x (10% overhead)
+ * - **Write Amplification**: Typically 10-30x depending on workload
+ *
+ * @section compaction_levels Compaction Levels
+ * @subsection level0_compaction Level 0 Compaction
+ * - **Trigger**: When L0 reaches size threshold
+ * - **Target**: Merge all L0 SSTs with overlapping L1 SSTs
+ * - **Complexity**: High, due to potential key overlap in L0
+ * - **Special Handling**: May require reading entire L1 level
+ *
+ * @subsection leveln_compaction Level N Compaction (N > 0)
+ * - **Trigger**: When level size exceeds threshold
+ * - **Target**: Merge level N with overlapping SSTs in level N+1
+ * - **Complexity**: Lower, due to non-overlapping SSTs within each level
+ * - **Efficiency**: Can use binary search to find relevant SSTs
+ *
+ * @section compaction_algorithm Compaction Algorithm
+ * @dot
+ * digraph CompactionAlgorithm {
+ *     rankdir=TB;
+ *     node [shape=box, style=rounded];
+ *
+ *     Start [label="Compaction Triggered", fillcolor=lightgreen];
+ *     CheckNext [label="Check Level N+1\nSize", shape=diamond];
+ *     Recurse [label="Compact Level N+1", fillcolor=lightcoral];
+ *     SelectSSTs [label="Select Overlapping\nSSTs"];
+ *     Merge [label="Merge Iterators", fillcolor=lightblue];
+ *     Write [label="Write New SSTs"];
+ *     Cleanup [label="Remove Old SSTs", fillcolor=lightcoral];
+ *     Update [label="Update Metadata"];
+ *     End [label="Compaction Complete", fillcolor=lightgreen];
+ *
+ *     Start -> CheckNext;
+ *     CheckNext -> Recurse [label="Too Large"];
+ *     CheckNext -> SelectSSTs [label="OK"];
+ *     Recurse -> SelectSSTs;
+ *     SelectSSTs -> Merge;
+ *     Merge -> Write;
+ *     Write -> Cleanup;
+ *     Cleanup -> Update;
+ *     Update -> End;
+ * }
+ * @enddot
+ *
+ * @section compaction_components Compaction Components
+ * @subsection full_compact full_compact()
+ * Main entry point for compaction process. Handles:
+ * - Recursive level checking
+ * - SST selection and merging
+ * - Metadata updates
+ * - Cleanup operations
+ *
+ * @subsection full_l0_l1_compact full_l0_l1_compact()
+ * Specialized compaction for Level 0 to Level 1:
+ * - Handles overlapping key ranges
+ * - Uses heap-based merge for multiple L0 SSTs
+ * - May require full L1 scan due to L0 overlap potential
+ *
+ * @subsection full_common_compact full_common_compact()
+ * Standard compaction for levels N > 0:
+ * - More efficient due to non-overlapping SSTs
+ * - Uses binary search for SST selection
+ * - Standard two-way merge process
+ *
+ * @subsection gen_sst_from_iter gen_sst_from_iter()
+ * Utility function to generate new SST files from merged iterators:
+ * - Handles size-based file splitting
+ * - Maintains sorted order
+ * - Updates block metadata
+ *
+ * @section compaction_triggers Compaction Triggers
+ * Compaction can be triggered by several conditions:
+ * - **Size Threshold**: Level exceeds configured size limit
+ * - **SST Count**: Too many SST files in a level
+ * - **Manual Trigger**: Explicit compaction request
+ * - **Write Amplification**: High write amplification detected
+ *
+ * @section compaction_performance Performance Impact
+ * @subsection write_amplification Write Amplification
+ * - **Level 0-1**: ~10-50x (depends on L0 overlap)
+ * - **Level N-N+1**: ~2-5x (more predictable)
+ * - **Total**: ~10-30x for typical workloads
+ *
+ * @subsection space_amplification Space Amplification
+ * - **Target**: 1.11x (10% overhead)
+ * - **Peak**: 2x during compaction
+ * - **Steady State**: 1.05-1.15x
+ *
+ * @subsection read_performance Read Performance
+ * - **Point Queries**: Improved due to fewer SST files
+ * - **Range Queries**: Consistent performance across levels
+ * - **Cache Efficiency**: Better due to merged data
+ *
+ * @section compaction_configuration Configuration Options
+ * Key configuration parameters in TOML:
+ * @code
+ * [lsm]
+ * per_mem_size_limit = 67108864      # 64MB per level base size
+ * sst_level_ratio = 10               # Size multiplier per level
+ * block_size = 4096                  # SST block size in bytes
+ * bloom_filter_expected_size = 100000 # Expected unique keys
+ * @endcode
+ *
+ * @section compaction_monitoring Monitoring
+ * The compaction system provides detailed logging:
+ * - Compaction start/completion events
+ * - SST file generation statistics
+ * - Performance metrics (time, data processed)
+ * - Error conditions and recovery
+ *
+ * @see LSMEngine::full_compact() for the main compaction entry point
+ * @see LSMEngine::full_l0_l1_compact() for L0-L1 compaction
+ * @see LSMEngine::full_common_compact() for general level compaction
+ * @see LSMEngine::gen_sst_from_iter() for SST generation
+ *
+ * @ingroup lsm_compaction
+ */

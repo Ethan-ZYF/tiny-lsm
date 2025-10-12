@@ -1,0 +1,130 @@
+/**
+ * @page lsm_engine_page LSM Engine Documentation
+ * @brief Comprehensive documentation for the Log-Structured Merge-Tree (LSM) Engine
+ *
+ * @section introduction Introduction
+ * The TinyLSM Engine is a high-performance, thread-safe implementation of the Log-Structured
+ * Merge-Tree data structure. It provides efficient write and read operations with automatic
+ * compaction and transaction support.
+ *
+ * @section architecture Architecture Overview
+ * The LSM engine consists of several key components:
+ * - **MemTable**: In-memory write buffer using Skip List
+ * - **SSTables**: Immutable sorted string tables stored on disk
+ * - **Block Cache**: Shared cache for frequently accessed data blocks
+ * - **Compaction Engine**: Background process to merge and optimize storage
+ * - **Transaction Manager**: MVCC support for ACID transactions
+ *
+ * @section key_features Key Features
+ * - **High Write Performance**: All writes go to memory first
+ * - **Efficient Range Scans**: Sorted data structure enables fast range queries
+ * - **Automatic Compaction**: Background merging of levels for optimal performance
+ * - **Thread Safety**: Concurrent reads and writes with proper synchronization
+ * - **MVCC Support**: Multi-version concurrency control for transactions
+ * - **Configurable**: Extensive configuration options via TOML files
+ *
+ * @section data_flow Data Flow
+ * @dot
+ * digraph DataFlow {
+ *     rankdir=LR;
+ *     node [shape=box, style=rounded];
+ *
+ *     Write [label="Write Operation"];
+ *     MemTable [label="MemTable\n(In-Memory)"];
+ *     SST_L0 [label="SST Level 0"];
+ *     SST_L1 [label="SST Level 1"];
+ *     SST_LN [label="SST Level N"];
+ *
+ *     Write -> MemTable [label="1. Write"];
+ *     MemTable -> SST_L0 [label="2. Flush (when full)"];
+ *     SST_L0 -> SST_L1 [label="3. Compact"];
+ *     SST_L1 -> SST_LN [label="4. Compact"];
+ * }
+ * @enddot
+ *
+ * @section configuration Configuration
+ * The engine supports extensive configuration through TOML files:
+ * - LSM tree parameters (level ratios, size limits)
+ * - Block cache settings
+ * - Bloom filter parameters
+ * - Transaction settings
+ * - Logging configuration
+ *
+ * @section thread_safety Thread Safety
+ * The LSM engine is designed for concurrent access:
+ * - **Writes**: Protected by shared_mutex, allowing single writer
+ * - **Reads**: Multiple concurrent readers supported
+ * - **Compaction**: Background operations with proper synchronization
+ *
+ * @section performance Performance Considerations
+ * - **Write Path**: O(log N) for MemTable insertion
+ * - **Read Path**: O(log N) for MemTable + O(log M) for each SST level
+ * - **Range Scans**: Efficient due to sorted nature of all components
+ * - **Memory Usage**: Configurable through block cache and MemTable size limits
+ *
+ * @section error_handling Error Handling
+ * The engine uses C++ exceptions for error reporting:
+ * - **std::runtime_error**: For operational errors
+ * - **std::filesystem::filesystem_error**: For file system operations
+ * - **std::bad_optional_access**: For invalid optional access
+ *
+ * @see LSMEngine for the main engine class
+ * @see LSM for the high-level API wrapper
+ * @see MemTable for the in-memory component
+ * @see SST for the on-disk storage format
+ * @see BlockCache for caching implementation
+ */
+
+/**
+ * @file engine.h
+ * @brief Main LSM Engine header file
+ *
+ * This file contains the core LSM engine implementation including:
+ * - LSMEngine class: Core storage engine
+ * - LSM class: High-level API wrapper
+ * - Configuration and utility functions
+ *
+ * @author TinyLSM Development Team
+ * @date Current development
+ * @version 1.0
+ */
+
+/**
+ * @namespace tiny_lsm
+ * @brief Main namespace for all TinyLSM components
+ *
+ * This namespace contains all classes, functions, and types related to the
+ * TinyLSM storage engine implementation.
+ */
+
+/**
+ * @defgroup lsm_engine LSM Engine
+ * @brief Core LSM engine components and functionality
+ *
+ * This group contains the main engine classes and interfaces for the
+ * Log-Structured Merge-Tree implementation.
+ */
+
+/**
+ * @defgroup lsm_iterators LSM Iterators
+ * @brief Iterator implementations for LSM tree traversal
+ *
+ * This group contains all iterator classes used for traversing the
+ * LSM tree structure, including memory and disk components.
+ */
+
+/**
+ * @defgroup lsm_compaction LSM Compaction
+ * @brief Compaction algorithms and utilities
+ *
+ * This group contains components related to the compaction process,
+ * including merge algorithms and level management.
+ */
+
+/**
+ * @defgroup lsm_transactions LSM Transactions
+ * @brief Transaction management and MVCC support
+ *
+ * This group contains transaction-related components including
+ * transaction contexts, isolation levels, and MVCC implementation.
+ */

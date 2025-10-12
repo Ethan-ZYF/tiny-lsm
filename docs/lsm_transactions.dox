@@ -1,0 +1,179 @@
+/**
+ * @page lsm_transactions_page LSM Transaction Documentation
+ * @brief Comprehensive documentation for LSM Tree Transaction System
+ *
+ * @section transaction_overview Transaction Overview
+ * The TinyLSM transaction system provides ACID (Atomicity, Consistency, Isolation, Durability)
+ * properties using Multi-Version Concurrency Control (MVCC). The system supports multiple
+ * isolation levels and provides efficient transaction management with minimal performance overhead.
+ *
+ * @section mvcc_design MVCC Design
+ * TinyLSM implements MVCC through:
+ * - **Transaction IDs**: Monotonically increasing identifiers for transaction ordering
+ * - **Version Chains**: Multiple versions of the same key with different transaction IDs
+ * - **Visibility Rules**: Deterministic rules for which versions are visible to each transaction
+ * - **Write-Ahead Logging**: Durable transaction logging for recovery
+ *
+ * @section isolation_levels Isolation Levels
+ * @subsection read_uncommitted Read Uncommitted
+ * - **Definition**: Transactions can see uncommitted changes from other transactions
+ * - **Implementation**: No visibility checks, direct access to latest values
+ * - **Use Case**: Analytics, reporting where some inconsistency is acceptable
+ * - **Performance**: Highest performance, no overhead
+ *
+ * @subsection read_committed Read Committed
+ * - **Definition**: Transactions only see committed changes
+ * - **Implementation**: Visibility checks against committed transaction IDs
+ * - **Use Case**: Standard OLTP applications
+ * - **Performance**: Moderate overhead for visibility checks
+ *
+ * @subsection repeatable_read Repeatable Read
+ * - **Definition**: Transactions see a consistent snapshot of the database
+ * - **Implementation**: Snapshot isolation with transaction ID ranges
+ * - **Use Case**: Applications requiring consistent reads
+ * - **Performance**: Higher overhead for snapshot maintenance
+ *
+ * @subsection serializable Serializable
+ * - **Definition**: Transactions appear to execute sequentially
+ * - **Implementation**: Strict ordering with conflict detection
+ * - **Use Case**: Critical applications requiring full isolation
+ * - **Performance**: Highest overhead due to conflict detection
+ *
+ * @section transaction_lifecycle Transaction Lifecycle
+ * @dot
+ * digraph TransactionLifecycle {
+ *     rankdir=TB;
+ *     node [shape=box, style=rounded];
+ *
+ *     Begin [label="Begin Transaction", fillcolor=lightgreen];
+ *     AcquireID [label="Acquire Transaction ID"];
+ *     Operations [label="Read/Write Operations", shape=parallelogram];
+ *     Prepare [label="Prepare Commit"];
+ *     Conflict [label="Check Conflicts", shape=diamond];
+ *     Commit [label="Commit Transaction", fillcolor=lightgreen];
+ *     Abort [label="Abort Transaction", fillcolor=lightcoral];
+ *     Cleanup [label="Cleanup Resources"];
+ *     End [label="Transaction Complete", fillcolor=lightgreen];
+ *
+ *     Begin -> AcquireID;
+ *     AcquireID -> Operations;
+ *     Operations -> Prepare;
+ *     Prepare -> Conflict;
+ *     Conflict -> Commit [label="No Conflicts"];
+ *     Conflict -> Abort [label="Conflicts"];
+ *     Commit -> Cleanup;
+ *     Abort -> Cleanup;
+ *     Cleanup -> End;
+ * }
+ * @enddot
+ *
+ * @section visibility_rules Visibility Rules
+ * The transaction system uses the following visibility rules:
+ *
+ * @subsection read_visibility Read Visibility
+ * A key version is visible to transaction T if:
+ * - Version's transaction ID ≤ T's transaction ID
+ * - Version is not a tombstone (unless T is the creating transaction)
+ * - Version is the newest such version for the key
+ *
+ * @subsection write_visibility Write Visibility
+ * A transaction can write to a key if:
+ * - No newer committed version exists (for non-serializable isolation)
+ * - No conflicting writes from concurrent transactions (for serializable)
+ * - Key is not locked by another transaction
+ *
+ * @section transaction_components Transaction Components
+ * @subsection tran_manager TranManager
+ * Central transaction management component:
+ * - Transaction ID allocation
+ * - Transaction state tracking
+ * - Conflict detection and resolution
+ * - Recovery coordination
+ *
+ * @subsection tran_context TranContext
+ * Per-transaction context object:
+ * - Transaction ID and isolation level
+ * - Read/write set tracking
+ * - Lock management
+ * - State management (active, committed, aborted)
+ *
+ * @subsection wal_integration WAL Integration
+ * Write-Ahead Logging integration:
+ * - Transaction begin/commit/abort logging
+ * - Durable transaction state
+ * - Crash recovery support
+ * - Performance optimization through group commit
+ *
+ * @section transaction_api Transaction API
+ * @subsection basic_usage Basic Usage
+ * @code
+ * // Begin transaction with specific isolation level
+ * auto txn = lsm.begin_tran(IsolationLevel::READ_COMMITTED);
+ *
+ * // Perform operations
+ * lsm.put("key1", "value1", false);  // tranc_off = false
+ * auto value = lsm.get("key1", false);
+ *
+ * // Transaction automatically commits when txn goes out of scope
+ * // or explicitly abort with exception
+ * @endcode
+ *
+ * @subsection manual_control Manual Control
+ * @code
+ * auto txn = lsm.begin_tran(IsolationLevel::SERIALIZABLE);
+ * try {
+ *     // Operations...
+ *     txn->commit();  // Explicit commit
+ * } catch (const std::exception& e) {
+ *     txn->abort();   // Explicit abort
+ *     throw;
+ * }
+ * @endcode
+ *
+ * @section transaction_performance Performance Impact
+ * @subsection overhead_sources Overhead Sources
+ * - Transaction ID allocation and management
+ * - Visibility checks during reads
+ * - Write set tracking for conflict detection
+ * - Lock acquisition and release
+ * - WAL logging for durability
+ *
+ * @subsection optimization_techniques Optimization Techniques
+ * - **Read Optimization**: Fast-path for read-only transactions
+ * - **Lock Elision**: Optimistic concurrency for low-conflict scenarios
+ * - **Batch Operations**: Group commit for write operations
+ * - **Lazy Evaluation**: Deferred visibility calculations
+ *
+ * @section transaction_recovery Transaction Recovery
+ * The system supports recovery from various failure scenarios:
+ * - **System Crash**: Recovery using WAL and transaction log
+ * - **Transaction Abort**: Clean rollback of partial changes
+ * - **Network Partition**: Timeout-based abort for distributed scenarios
+ * - **Resource Exhaustion**: Graceful degradation and cleanup
+ *
+ * @section transaction_monitoring Monitoring
+ * Transaction system provides monitoring capabilities:
+ * - Active transaction count and state
+ * - Conflict detection statistics
+ * - Performance metrics (latency, throughput)
+ * - Resource usage (locks, memory)
+ * - Error rates and abort reasons
+ *
+ * @section configuration Configuration
+ * Transaction-related configuration in TOML:
+ * @code
+ * [transaction]
+ * default_isolation_level = "READ_COMMITTED"
+ * max_transaction_timeout = 300  # seconds
+ * enable_wal = true
+ * wal_sync_mode = "PERIODIC"
+ * deadlock_detection = true
+ * @endcode
+ *
+ * @see TranManager for transaction management
+ * @see TranContext for transaction contexts
+ * @see IsolationLevel for isolation level definitions
+ * @see LSM::begin_tran() for transaction creation
+ *
+ * @ingroup lsm_transactions
+ */

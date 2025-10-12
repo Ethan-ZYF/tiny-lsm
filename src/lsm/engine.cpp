@@ -1,5 +1,6 @@
 #include "../../include/lsm/engine.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -15,6 +16,7 @@
 #include "../../include/sst/concact_iterator.h"
 #include "../../include/sst/sst.h"
 #include "../../include/sst/sst_iterator.h"
+#include "lsm/two_merge_iterator.h"
 #include "spdlog/spdlog.h"
 
 namespace tiny_lsm {
@@ -74,8 +76,8 @@ LSMEngine::LSMEngine(std::string path) : data_dir(path) {
       // 加载SST文件, 初始化时需要加写锁
       std::unique_lock<std::shared_mutex> lock(ssts_mtx);  // 写锁
 
-      next_sst_id = std::max(sst_id, next_sst_id);     // 记录目前最大的 sst_id
-      cur_max_level = std::max(level, cur_max_level);  // 记录目前最大的 level
+      next_sst_id = std::max(next_sst_id.load(), sst_id + 1);  // 确保 next_sst_id 总是大于现有的最大 sst_id
+      cur_max_level = std::max(level, cur_max_level);          // 记录目前最大的 level
       std::string sst_path = get_sst_path(sst_id, level);
       auto sst = SST::open(sst_id, FileObj::open(sst_path, false), block_cache);
       spdlog::info(
@@ -225,7 +227,7 @@ std::optional<std::pair<std::string, uint64_t>> LSMEngine::sst_get_(const std::s
         // L0 SST 查询命中
         spdlog::trace(
             "LSMEngine--"
-            "sst_get_({}, {}): found in l0 sst{}",
+            "sst_get({}{}): found in l0 sst{}",
             key, tranc_id, sst_id);
 
         return std::pair<std::string, uint64_t>{sst_iterator->second, sst_iterator.get_tranc_id()};
@@ -394,43 +396,252 @@ std::string LSMEngine::get_sst_path(size_t sst_id, size_t target_level) {
 
 std::optional<std::pair<TwoMergeIterator, TwoMergeIterator>> LSMEngine::lsm_iters_monotony_predicate(
     uint64_t tranc_id, std::function<int(const std::string&)> predicate) {
-  // TODO: Lab 4.7 谓词查询
-  return std::nullopt;
+  //  先从 memtable 中查询
+  auto mem_result = memtable.iters_monotony_predicate(tranc_id, predicate);
+
+  // 再从 sst 中查询
+  std::vector<SearchItem> item_vec;
+  for (auto& [sst_level, sst_ids] : level_sst_ids) {
+    for (auto& sst_id : sst_ids) {
+      auto sst = ssts[sst_id];
+      auto result = sst_iters_monotony_predicate(sst, tranc_id, predicate);
+      if (!result.has_value()) {
+        continue;
+      }
+
+      spdlog::trace(
+          "LSMEngine--"
+          "lsm_iters_monotony_predicate(tranc_id={}): find a range "
+          "from l{} sst{}",
+          tranc_id, sst_level, sst_id);
+
+      auto [it_begin, it_end] = result.value();
+      for (; it_begin != it_end && it_begin.is_valid(); ++it_begin) {
+        // l0中, 这里越古老的sst的idx越小, 我们需要让新的sst优先在堆顶
+        // 让新的sst(拥有更大的idx)排序在前面, 反转符号就行了
+        if (tranc_id != 0 && it_begin.get_tranc_id() > tranc_id) {
+          // 如果开启了事务, 比当前事务 id 更大的记录是不可见的
+          continue;
+        }
+        if (!item_vec.empty() && item_vec.back().key_ == it_begin.key()) {
+          // 如果key相同，则只保留最新的事务修改的记录即可
+          // 且这个记录既然已经存在于item_vec中，则其肯定满足了事务的可见性判断
+          continue;
+        }
+        item_vec.emplace_back(it_begin.key(), it_begin.value(), -sst_id, sst_level, it_begin.get_tranc_id());
+      }
+    }
+  }
+
+  std::shared_ptr<HeapIterator> l0_iter_ptr = std::make_shared<HeapIterator>(item_vec, tranc_id);
+
+  if (!mem_result.has_value() && item_vec.empty()) {
+    return std::nullopt;
+  }
+  if (mem_result.has_value()) {
+    auto [mem_start, mem_end] = mem_result.value();
+    std::shared_ptr<HeapIterator> mem_start_ptr = std::make_shared<HeapIterator>();
+    *mem_start_ptr = mem_start;
+    auto start = TwoMergeIterator(mem_start_ptr, l0_iter_ptr, tranc_id);
+    auto end = TwoMergeIterator{};
+    return std::make_optional<std::pair<TwoMergeIterator, TwoMergeIterator>>(start, end);
+  } else {
+    auto start = TwoMergeIterator(std::make_shared<HeapIterator>(), l0_iter_ptr, tranc_id);
+    auto end = TwoMergeIterator{};
+    return std::make_optional<std::pair<TwoMergeIterator, TwoMergeIterator>>(start, end);
+  }
 }
 
 Level_Iterator LSMEngine::begin(uint64_t tranc_id) {
   // TODO: Lab 4.7
-  throw std::runtime_error("Not implemented");
+  return Level_Iterator(shared_from_this(), tranc_id);
 }
 
 Level_Iterator LSMEngine::end() {
   // TODO: Lab 4.7
-  throw std::runtime_error("Not implemented");
+  return Level_Iterator();
 }
 
 void LSMEngine::full_compact(size_t src_level) {
   // TODO: Lab 4.5 负责完成整个 full compact
   // ? 你可能需要控制`Compact`流程需要递归地进行
+
+  // a. 递归检查下一层是否需要压缩
+  // 如果下一层存在且SST数量超过阈值，则先压缩下一层
+  size_t next_level = src_level + 1;
+  if (level_sst_ids.find(next_level) != level_sst_ids.end() &&
+      level_sst_ids[next_level].size() >= static_cast<size_t>(TomlConfig::getInstance().getLsmSstLevelRatio())) {
+    full_compact(next_level);
+  }
+
+  // b. 获取源层级和目标层级的SST ID
+  std::vector<size_t> src_sst_ids;
+  std::vector<size_t> target_sst_ids;
+
+  // 获取源层级的所有SST ID
+  if (level_sst_ids.find(src_level) != level_sst_ids.end()) {
+    src_sst_ids.assign(level_sst_ids[src_level].begin(), level_sst_ids[src_level].end());
+  }
+
+  // 获取目标层级的所有SST ID
+  if (level_sst_ids.find(next_level) != level_sst_ids.end()) {
+    target_sst_ids.assign(level_sst_ids[next_level].begin(), level_sst_ids[next_level].end());
+  }
+
+  // 如果没有源SST需要压缩，直接返回
+  if (src_sst_ids.empty()) {
+    return;
+  }
+
+  // 获取写锁，确保线程安全
+  std::unique_lock<std::shared_mutex> lock(ssts_mtx);
+
+  // c. 根据层级选择不同的压缩方式
+  std::vector<std::shared_ptr<SST>> new_ssts;
+  if (src_level == 0) {
+    // Level 0: 调用full_l0_l1_compact处理
+    new_ssts = full_l0_l1_compact(src_sst_ids, target_sst_ids);
+  } else {
+    // 其他层级: 调用full_common_compact处理
+    new_ssts = full_common_compact(src_sst_ids, target_sst_ids, next_level);
+  }
+
+  // d. 移除旧的SST
+  // 删除源层级的SST
+  for (auto sst_id : src_sst_ids) {
+    std::string sst_path = get_sst_path(sst_id, src_level);
+    std::filesystem::remove(sst_path);  // 删除磁盘文件
+    ssts.erase(sst_id);                 // 从映射中移除
+  }
+
+  // 删除目标层级的SST（将被新的SST替换）
+  for (auto sst_id : target_sst_ids) {
+    std::string sst_path = get_sst_path(sst_id, next_level);
+    std::filesystem::remove(sst_path);  // 删除磁盘文件
+    ssts.erase(sst_id);                 // 从映射中移除
+  }
+
+  // e. 更新最大层级
+  if (!new_ssts.empty() && next_level > cur_max_level) {
+    cur_max_level = next_level;
+  }
+
+  // f. 添加新的SST到目标层级
+  // 清空目标层级的ID列表（因为旧的都已被删除）
+  level_sst_ids[next_level].clear();
+
+  // 添加新的SST ID到目标层级
+  for (auto& new_sst : new_ssts) {
+    size_t new_sst_id = new_sst->get_sst_id();
+    level_sst_ids[next_level].push_back(new_sst_id);
+    ssts[new_sst_id] = new_sst;
+  }
+
+  // 对目标层级的SST ID进行排序（除了Level 0，Level 0需要reverse）
+  if (src_level == 0) {
+    // Level 1 保持有序（从小到大）
+    std::sort(level_sst_ids[next_level].begin(), level_sst_ids[next_level].end());
+  } else {
+    // 其他层级保持有序
+    std::sort(level_sst_ids[next_level].begin(), level_sst_ids[next_level].end());
+  }
+
+  spdlog::info("LSMEngine--full_compact(): Successfully compacted level {} to level {}, {} new SSTs created", src_level,
+               next_level, new_ssts.size());
 }
 
 std::vector<std::shared_ptr<SST>> LSMEngine::full_l0_l1_compact(std::vector<size_t>& l0_ids,
                                                                 std::vector<size_t>& l1_ids) {
   // TODO: Lab 4.5 负责完成 l0 和 l1 的 full compact
-  return {};
+  std::vector<SstIterator> l0_iters;
+  std::vector<std::shared_ptr<SST>> l1_ssts;
+  for (auto sst_id : l0_ids) {
+    l0_iters.push_back(ssts[sst_id]->begin(0));
+  }
+  for (auto sst_id : l1_ids) {
+    l1_ssts.push_back(ssts[sst_id]);
+  }
+
+  auto [l0_l1_iter, l0_l1_end] = SstIterator::merge_sst_iterator(l0_iters, 0);
+  std::shared_ptr<HeapIterator> l0_begin_ptr = std::make_shared<HeapIterator>();
+  *l0_begin_ptr = l0_l1_iter;
+  std::shared_ptr<ConcactIterator> old_l1_begin_ptr = std::make_shared<ConcactIterator>(l1_ssts, 0);
+
+  TwoMergeIterator l0_l1_begin(l0_begin_ptr, old_l1_begin_ptr, 0);
+
+  return gen_sst_from_iter(
+      l0_l1_begin, TomlConfig::getInstance().getLsmPerMemSizeLimit() * TomlConfig::getInstance().getLsmSstLevelRatio(),
+      1);
 }
 
 std::vector<std::shared_ptr<SST>> LSMEngine::full_common_compact(std::vector<size_t>& lx_ids,
                                                                  std::vector<size_t>& ly_ids, size_t level_y) {
   // TODO: Lab 4.5 负责完成其他相邻 level 的 full compact
+  std::vector<SstIterator> lx_iters;
+  std::vector<std::shared_ptr<SST>> ly_ssts;
+  for (auto sst_id : lx_ids) {
+    lx_iters.push_back(ssts[sst_id]->begin(0));
+  }
+  for (auto sst_id : ly_ids) {
+    ly_ssts.push_back(ssts[sst_id]);
+  }
 
-  return {};
+  // 合并源层级的迭代器
+  auto [lx_merged_iter, lx_merged_end] = SstIterator::merge_sst_iterator(lx_iters, 0);
+  std::shared_ptr<HeapIterator> lx_begin_ptr = std::make_shared<HeapIterator>();
+  *lx_begin_ptr = lx_merged_iter;
+
+  // 创建目标层级的连接迭代器
+  std::shared_ptr<ConcactIterator> ly_begin_ptr = std::make_shared<ConcactIterator>(ly_ssts, 0);
+
+  // 创建两层之间的合并迭代器
+  TwoMergeIterator merged_begin(lx_begin_ptr, ly_begin_ptr, 0);
+
+  // 生成新的SST文件，目标层级的大小限制为当前层级的倍数
+  size_t target_size = TomlConfig::getInstance().getLsmPerMemSizeLimit() *
+                       static_cast<size_t>(std::pow(TomlConfig::getInstance().getLsmSstLevelRatio(), level_y));
+
+  return gen_sst_from_iter(merged_begin, target_size, level_y);
 }
 
 std::vector<std::shared_ptr<SST>> LSMEngine::gen_sst_from_iter(BaseIterator& iter, size_t target_sst_size,
                                                                size_t target_level) {
-  // TODO: Lab 4.5 实现从迭代器构造新的 SST
+  std::vector<std::shared_ptr<SST>> ssts;
+  auto sst_builder = SSTBuilder(TomlConfig::getInstance().getLsmBlockSize(), true);
+  while (iter.is_valid() and !iter.is_end()) {
+    sst_builder.add((*iter).first, (*iter).second, iter.get_tranc_id());
+    ++iter;
+    if (sst_builder.estimated_size() >= target_sst_size) {
+      // size_t sst_id = next_sst_id++;  // TODO: 后续优化并发性
+      size_t sst_id = next_sst_id++;
+      std::string sst_path = get_sst_path(sst_id, target_level);
+      auto new_sst = sst_builder.build(sst_id, sst_path, this->block_cache);
+      ssts.push_back(new_sst);
 
-  return {};
+      spdlog::debug(
+          "LSMEngine--"
+          "Compaction: Generated new SST file with sst_id={}"
+          "at level{}",
+          sst_id, target_level);
+
+      sst_builder = SSTBuilder(TomlConfig::getInstance().getLsmBlockSize(),
+                               true);  // 重置builder
+    }
+  }
+  if (sst_builder.estimated_size() > 0) {
+    size_t sst_id = next_sst_id++;  // TODO: 后续优化并发性
+    std::string sst_path = get_sst_path(sst_id, target_level);
+    auto new_sst = sst_builder.build(sst_id, sst_path, this->block_cache);
+    ssts.push_back(new_sst);
+
+    spdlog::debug(
+        "LSMEngine--"
+        "Compaction: Generated new SST file with sst_id={} "
+        "at level{}",
+        sst_id, target_level);
+  }
+
+  return ssts;
 }
 
 size_t LSMEngine::get_sst_size(size_t level) {
