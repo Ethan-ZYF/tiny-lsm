@@ -41,7 +41,6 @@ std::vector<uint8_t> Block::encode() {
 }
 
 std::shared_ptr<Block> Block::decode(const std::vector<uint8_t>& encoded, bool with_hash) {
-  // TODO Lab 3.1 解码字节数组形成类实例
   // 有哈希则会在后面附加4字节的哈希值
   if (encoded.size() < sizeof(uint16_t) + (with_hash ? 4 : 0)) {
     throw std::runtime_error("Encoded data too small to contain num_of_elements");

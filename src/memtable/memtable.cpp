@@ -329,8 +329,6 @@ HeapIterator MemTable::begin(uint64_t tranc_id) {
 }
 
 HeapIterator MemTable::end() {
-  std::shared_lock<std::shared_mutex> slock1(cur_mtx);
-  std::shared_lock<std::shared_mutex> slock2(frozen_mtx);
   return HeapIterator{};
 }
 
