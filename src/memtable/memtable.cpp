@@ -1,3 +1,26 @@
+/**
+ * @file memtable.cpp
+ * @brief MemTable Implementation
+ *
+ * This file contains the implementation of MemTable, which serves as the
+ * in-memory write buffer for the LSM-Tree. The MemTable provides:
+ *
+ * - High-performance write operations using skip list data structure
+ * - Transactional support with MVCC (Multi-Version Concurrency Control)
+ * - Automatic flushing to SST files when size limits are exceeded
+ * - Support for both single and batch operations
+ * - Range queries and prefix scans
+ * - Thread-safe operations using read-write locks
+ *
+ * The MemTable maintains two components:
+ * 1. Current active table for new writes
+ * 2. Frozen tables that are being flushed to disk
+ *
+ * When the active table reaches the configured size limit, it becomes frozen
+ * and a new active table is created. Frozen tables are eventually flushed
+ * to SST files in the background.
+ */
+
 #include "../../include/memtable/memtable.h"
 #include <sys/types.h>
 #include <algorithm>
@@ -19,16 +42,56 @@ namespace tiny_lsm {
 
 class BlockCache;
 
-// MemTable implementation using PIMPL idiom
+/**
+ * @brief Constructs a new MemTable instance
+ *
+ * Initializes the MemTable with:
+ * - A new active skip list for write operations
+ * - Zero frozen bytes (no frozen tables initially)
+ * - Empty frozen tables container
+ *
+ * The MemTable uses the PIMPL (Pointer to Implementation) idiom to hide
+ * implementation details and provide a clean interface.
+ */
 MemTable::MemTable() : frozen_bytes(0) {
   current_table = std::make_shared<SkipList>();
 }
 MemTable::~MemTable() = default;
 
+/**
+ * @brief Inserts or updates a key-value pair in the active memtable
+ *
+ * @param key The key to insert or update
+ * @param value The value to associate with the key
+ * @param tranc_id Transaction ID for MVCC support
+ *
+ * This is the internal implementation of put operations that directly
+ * writes to the current active skip list. It does not perform any
+ * size checking or automatic flushing.
+ *
+ * For automatic size management and flushing, use the public put() method.
+ */
 void MemTable::put_(const std::string& key, const std::string& value, uint64_t tranc_id) {
   current_table->put(key, value, tranc_id);
 }
 
+/**
+ * @brief Inserts or updates a key-value pair with automatic size management
+ *
+ * @param key The key to insert or update
+ * @param value The value to associate with the key
+ * @param tranc_id Transaction ID for MVCC support
+ *
+ * This method provides the public interface for put operations with
+ * automatic memory management. It performs the following steps:
+ * 1. Acquires exclusive lock on the current table
+ * 2. Inserts the key-value pair into the active skip list
+ * 3. Checks if the current table size exceeds the configured limit
+ * 4. If limit exceeded, freezes the current table and creates a new one
+ *
+ * The freezing operation requires acquiring both current table lock
+ * and frozen tables lock to ensure thread safety during the transition.
+ */
 void MemTable::put(const std::string& key, const std::string& value, uint64_t tranc_id) {
   spdlog::trace("MemTable--put({}, {}, {}) called", key, value, tranc_id);
 
@@ -87,6 +150,22 @@ SkipListIterator MemTable::frozen_get_(const std::string& key, uint64_t tranc_id
   return SkipListIterator{};
 }
 
+/**
+ * @brief Retrieves a value by key from the memtable
+ *
+ * @param key The key to search for
+ * @param tranc_id Transaction ID for MVCC visibility checking
+ * @return Iterator pointing to the key-value pair if found, invalid iterator otherwise
+ *
+ * This method searches for a key in both the active table and frozen tables:
+ * 1. First searches the current active table with a shared lock
+ * 2. If not found, searches all frozen tables with a separate shared lock
+ * 3. Returns the first valid result found (active table takes precedence)
+ *
+ * The method ensures thread safety by using appropriate locking mechanisms
+ * and follows the LSM-Tree query pattern where newer data (active table)
+ * is checked before older data (frozen tables).
+ */
 SkipListIterator MemTable::get(const std::string& key, uint64_t tranc_id) {
   spdlog::trace("MemTable--get({}) called", key);
 
@@ -214,7 +293,27 @@ void MemTable::clear() {
   current_table->clear();
 }
 
-// 将最老的 memtable 写入 SST, 并返回控制类
+/**
+ * @brief Flushes the oldest frozen memtable to an SST file
+ *
+ * @param builder SSTBuilder instance for constructing the SST file
+ * @param sst_path Output path for the SST file
+ * @param sst_id Unique identifier for the new SST file
+ * @param flushed_tranc_ids Vector to store transaction IDs that were flushed
+ * @param block_cache Block cache for the new SST file
+ * @return Shared pointer to the newly created SST file
+ *
+ * This method performs the critical operation of moving data from memory to disk:
+ * 1. Acquires exclusive lock on frozen tables
+ * 2. If no frozen tables exist, may freeze the current table if it has data
+ * 3. Extracts the oldest frozen table for flushing
+ * 4. Iterates through all key-value pairs and adds them to the SST builder
+ * 5. Builds the SST file and returns it
+ * 6. Updates transaction tracking for recovery purposes
+ *
+ * The flush operation is essential for maintaining the LSM-Tree structure and
+ * ensuring that memory usage stays within configured limits.
+ */
 std::shared_ptr<SST> MemTable::flush_last(SSTBuilder& builder, std::string& sst_path, size_t sst_id,
                                           std::vector<uint64_t>& flushed_tranc_ids,
                                           std::shared_ptr<BlockCache> block_cache) {

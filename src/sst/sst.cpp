@@ -1,3 +1,23 @@
+/**
+ * @file sst.cpp
+ * @brief SST (Sorted String Table) Implementation
+ *
+ * This file contains the implementation of SST files, which are immutable,
+ * sorted data files used in LSM-Tree storage systems. SST files provide
+ * efficient storage and retrieval of key-value pairs with the following features:
+ *
+ * - Immutable sorted data blocks for fast range queries
+ * - Block-based storage with configurable block sizes
+ * - Bloom filters for efficient negative lookups
+ * - Metadata blocks for indexing and fast key location
+ * - Transaction ID ranges for MVCC support
+ * - Block caching for improved read performance
+ *
+ * SST files are organized in levels within the LSM-Tree, with Level 0 allowing
+ * overlapping key ranges and higher levels maintaining non-overlapping ranges
+ * for efficient compaction strategies.
+ */
+
 #include "../../include/sst/sst.h"
 #include <algorithm>
 #include <cstddef>
@@ -16,6 +36,27 @@ namespace tiny_lsm {
 // SST
 // **************************************************
 
+/**
+ * @brief Opens and loads an existing SST file from disk
+ *
+ * @param sst_id Unique identifier for this SST file
+ * @param file File object representing the SST file on disk
+ * @param block_cache Shared block cache for caching frequently accessed blocks
+ * @return Shared pointer to the loaded SST object
+ *
+ * This method loads an SST file from disk and reconstructs its in-memory metadata:
+ * 1. Reads transaction ID range (min/max) from the end of the file
+ * 2. Reads metadata block offset and bloom filter offset
+ * 3. Loads bloom filter data if present
+ * 4. Decodes metadata blocks containing block boundaries
+ * 5. Sets up first and last keys for range queries
+ *
+ * The SST file format includes:
+ * - Data blocks containing sorted key-value pairs
+ * - Metadata block with block boundaries and statistics
+ * - Optional bloom filter for negative lookup optimization
+ * - Footer with offsets and transaction ID range
+ */
 std::shared_ptr<SST> SST::open(size_t sst_id, FileObj file, std::shared_ptr<BlockCache> block_cache) {
   auto sst = std::make_shared<SST>();
   sst->sst_id = sst_id;
@@ -113,6 +154,20 @@ std::shared_ptr<Block> SST::read_block(size_t block_idx) {
   return block_res;
 }
 
+/**
+ * @brief Finds the block index that may contain the given key
+ *
+ * @param key The key to search for
+ * @return Block index if found, -1 if key is definitely not in this SST
+ *
+ * This method uses a two-step approach to locate the correct block:
+ * 1. First checks the bloom filter (if available) for quick negative lookup
+ * 2. Then performs binary search on metadata entries to find the block
+ *
+ * The binary search compares the target key against the first and last
+ * keys of each block to determine which block might contain it.
+ * This enables efficient key lookup without loading all blocks into memory.
+ */
 size_t SST::find_block_idx(const std::string& key) {
   // 先在布隆过滤器判断key是否存在
   if (bloom_filter != nullptr && !bloom_filter->possibly_contains(key)) {
@@ -195,8 +250,20 @@ std::pair<uint64_t, uint64_t> SST::get_tranc_id_range() const {
 // SSTBuilder
 // **************************************************
 
+/**
+ * @brief Constructs a new SSTBuilder instance
+ *
+ * @param block_size Size of each data block in bytes
+ * @param has_bloom Whether to include a bloom filter in the SST
+ *
+ * Initializes the builder with:
+ * - An empty data block of specified size
+ * - Optional bloom filter for negative lookup optimization
+ * - Empty metadata and data containers
+ * - Cleared first/last key tracking
+ */
 SSTBuilder::SSTBuilder(size_t block_size, bool has_bloom) : block(block_size) {
-  // 初始化第一个block
+  // Initialize first block
   if (has_bloom) {
     bloom_filter = std::make_shared<BloomFilter>(TomlConfig::getInstance().getBloomFilterExpectedSize(),
                                                  TomlConfig::getInstance().getBloomFilterExpectedErrorRate());
@@ -207,6 +274,24 @@ SSTBuilder::SSTBuilder(size_t block_size, bool has_bloom) : block(block_size) {
   last_key.clear();
 }
 
+/**
+ * @brief Adds a key-value pair to the SST being built
+ *
+ * @param key The key to add
+ * @param value The value to associate with the key
+ * @param tranc_id Transaction ID for MVCC support
+ *
+ * This method handles the addition of key-value pairs to the SST:
+ * 1. Records the first key for metadata purposes
+ * 2. Adds the key to the bloom filter (if enabled)
+ * 3. Updates the transaction ID range tracking
+ * 4. Attempts to add the entry to the current block
+ * 5. Creates a new block if the current block is full
+ *
+ * Special handling is provided for duplicate keys to ensure they are
+ * stored in the same block, which is important for correct range query
+ * behavior.
+ */
 void SSTBuilder::add(const std::string& key, const std::string& value, uint64_t tranc_id) {
   // 记录第一个key
   if (first_key.empty()) {

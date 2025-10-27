@@ -1,3 +1,22 @@
+/**
+ * @file engine.cpp
+ * @brief LSM-Tree Engine Implementation
+ *
+ * This file contains the main implementation of the LSM-Tree (Log-Structured Merge Tree) engine.
+ * The LSM-Tree is a disk-based data structure designed for high write throughput and efficient
+ * range queries. Key features include:
+ *
+ * - Multi-level storage architecture (memory + disk)
+ * - Write-ahead logging (WAL) for durability
+ * - Background compaction for space efficiency
+ * - Transaction support with different isolation levels
+ * - Bloom filters for efficient negative lookups
+ * - Block cache for improved read performance
+ *
+ * The engine supports basic CRUD operations (get, put, remove) with both single and batch
+ * operations, as well as range queries and prefix scans.
+ */
+
 #include "../../include/lsm/engine.h"
 #include <algorithm>
 #include <cstddef>
@@ -18,27 +37,42 @@
 
 namespace tiny_lsm {
 
-// *********************** LSMEngine ***********************
+/**
+ * @brief Constructs a new LSM-Tree Engine instance
+ *
+ * @param path Directory path where the database files will be stored
+ *
+ * The constructor performs the following initialization steps:
+ * 1. Initializes the logging system for debugging and monitoring
+ * 2. Creates a block cache for improved read performance
+ * 3. Creates the data directory if it doesn't exist
+ * 4. Loads existing SST files from the directory if present
+ * 5. Sets up the initial state for the LSM-tree levels
+ *
+ * If the directory contains existing SST files, they are loaded and indexed
+ * according to their level and ID. The SST files follow the naming convention:
+ * "sst_<id>.<level>" where <id> is the SST identifier and <level> is the level number.
+ */
 LSMEngine::LSMEngine(std::string path) : data_dir(path) {
-  // 初始化日志
+  // Initialize logging system
   init_spdlog_file();
 
-  // 初始化 block_cahce
+  // Initialize block cache with configured capacity and K-value
   block_cache = std::make_shared<BlockCache>(TomlConfig::getInstance().getLsmBlockCacheCapacity(),
                                              TomlConfig::getInstance().getLsmBlockCacheK());
 
-  // 创建数据目录
+  // Create data directory if it doesn't exist
   if (!std::filesystem::exists(path)) {
     spdlog::info(
         "LSMEngine--"
-        "DB path ndo not exist. Creating data directory: {}",
+        "DB path does not exist. Creating data directory: {}",
         path);
     std::filesystem::create_directory(path);
   } else {
-    // 如果目录存在，则检查是否有 sst 文件并加载
+    // If directory exists, scan for existing SST files and load them
     spdlog::info(
         "LSMEngine--"
-        "DB path exist. Loading data directory: {} ...",
+        "DB path exists. Loading data directory: {} ...",
         path);
     for (const auto& entry : std::filesystem::directory_iterator(path)) {
       if (!entry.is_regular_file()) {
@@ -46,36 +80,36 @@ LSMEngine::LSMEngine(std::string path) : data_dir(path) {
       }
 
       std::string filename = entry.path().filename().string();
-      // SST文件名格式为: sst_{id}.level
+      // SST file naming format: sst_{id}.level
       if (!filename.starts_with("sst_")) {
         continue;
       }
 
-      // 找到 . 的位置
+      // Find the position of the dot separator
       size_t dot_pos = filename.find('.');
       if (dot_pos == std::string::npos || dot_pos == filename.length() - 1) {
         continue;
       }
 
-      // 提取 level
+      // Extract level number from filename
       std::string level_str = filename.substr(dot_pos + 1, filename.length() - 1 - dot_pos);
       if (level_str.empty()) {
         continue;
       }
       size_t level = std::stoull(level_str);
 
-      // 提取SST ID
+      // Extract SST ID from filename
       std::string id_str = filename.substr(4, dot_pos - 4);  // 4 for "sst_"
       if (id_str.empty()) {
         continue;
       }
       size_t sst_id = std::stoull(id_str);
 
-      // 加载SST文件, 初始化时需要加写锁
-      std::unique_lock<std::shared_mutex> lock(ssts_mtx);  // 写锁
+      // Load SST file with exclusive lock during initialization
+      std::unique_lock<std::shared_mutex> lock(ssts_mtx);  // Write lock
 
-      next_sst_id = std::max(sst_id, next_sst_id);     // 记录目前最大的 sst_id
-      cur_max_level = std::max(level, cur_max_level);  // 记录目前最大的 level
+      next_sst_id = std::max(sst_id, next_sst_id);     // Track the maximum SST ID encountered
+      cur_max_level = std::max(level, cur_max_level);  // Track the maximum level encountered
       std::string sst_path = get_sst_path(sst_id, level);
       auto sst = SST::open(sst_id, FileObj::open(sst_path, false), block_cache);
       spdlog::info(
@@ -87,13 +121,14 @@ LSMEngine::LSMEngine(std::string path) : data_dir(path) {
       level_sst_ids[level].push_back(sst_id);
     }
 
-    next_sst_id++;  // 现有的最大 sst_id 自增后才是下一个分配的 sst_id
+    next_sst_id++;  // Increment to get the next available SST ID
 
+    // Sort SST IDs within each level for efficient querying
     for (auto& [level, sst_id_list] : level_sst_ids) {
       std::sort(sst_id_list.begin(), sst_id_list.end());
       if (level == 0) {
-        // 其他 level 的 sst 都是没有重叠的, 且 id 小的表示 key
-        // 排序在前面的部分, 不需要 reverse
+        // Level 0 SSTs may have overlapping keys, so we reverse the order
+        // to prioritize newer SSTs (higher IDs) during queries
         std::reverse(sst_id_list.begin(), sst_id_list.end());
       }
     }
@@ -102,6 +137,25 @@ LSMEngine::LSMEngine(std::string path) : data_dir(path) {
 
 LSMEngine::~LSMEngine() = default;
 
+/**
+ * @brief Retrieves a value by key from the LSM-Tree
+ *
+ * @param key The key to search for
+ * @param tranc_id Transaction ID for MVCC (Multi-Version Concurrency Control)
+ * @return Optional pair containing the value and transaction ID if found, nullopt otherwise
+ *
+ * The get operation follows the LSM-Tree query path:
+ * 1. First searches the active memtable in memory
+ * 2. Then searches frozen memtables (recently flushed to disk)
+ * 3. Finally searches SST files on disk, starting from Level 0
+ *
+ * Transaction isolation is implemented using MVCC where each key-value pair
+ * is associated with a transaction ID. Only values with transaction IDs
+ * less than or equal to the current transaction ID are visible.
+ *
+ * Empty values ("") are treated as deletion markers - they indicate that
+ * the key has been deleted and should not be returned to the caller.
+ */
 std::optional<std::pair<std::string, uint64_t>> LSMEngine::get(const std::string& key, uint64_t tranc_id) {
   // 1. 先查找 memtable
   auto mem_res = memtable.get(key, tranc_id);
@@ -442,6 +496,22 @@ void LSMEngine::clear() {
   }
 }
 
+/**
+ * @brief Flushes the memtable to disk as a new SST file
+ *
+ * @return The maximum transaction ID that was flushed
+ *
+ * This method performs the flush operation which moves data from memory to disk:
+ * 1. Checks if Level 0 has too many SST files and triggers compaction if needed
+ * 2. Creates a new SST ID for the file to be written
+ * 3. Uses SSTBuilder to construct the new SST file from memtable data
+ * 4. Updates in-memory indexes to include the new SST
+ * 5. Records flushed transaction IDs for recovery purposes
+ *
+ * The flush is triggered when the memtable size exceeds the configured limit.
+ * It ensures durability by persisting in-memory data to disk while maintaining
+ * the LSM-tree structure for efficient future queries.
+ */
 uint64_t LSMEngine::flush() {
   if (memtable.get_total_size() == 0) {
     return 0;

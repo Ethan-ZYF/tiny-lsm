@@ -1,3 +1,24 @@
+/**
+ * @file skipList.cpp
+ * @brief Skip List Implementation
+ *
+ * This file contains the implementation of a skip list data structure, which is
+ * a probabilistic data structure that provides O(log n) complexity for search,
+ * insertion, and deletion operations. The skip list is used as the underlying
+ * data structure for the memtable in the LSM-Tree implementation.
+ *
+ * Key features:
+ * - Probabilistic balancing using random level generation
+ * - Support for transactional operations with MVCC
+ * - Iterator interface for range queries
+ * - Memory-efficient node structure with forward and backward pointers
+ * - Support for prefix-based range queries
+ *
+ * The skip list maintains multiple levels of linked lists, where higher levels
+ * skip over more elements, allowing for efficient search operations similar to
+ * a balanced binary search tree but with simpler implementation.
+ */
+
 #include "../../include/skiplist/skiplist.h"
 #include <spdlog/spdlog.h>
 #include <cstdint>
@@ -54,8 +75,19 @@ uint64_t SkipListIterator::get_tranc_id() const {
   return current->tranc_id_;
 }
 
-// ************************ SkipList ************************
-// 构造函数
+/**
+ * @brief Constructs a new SkipList instance
+ *
+ * @param max_lvl Maximum number of levels in the skip list
+ *
+ * Initializes the skip list with:
+ * - A head node containing empty key/value at all levels
+ * - Random number generators for level generation
+ * - Initial size tracking set to 0
+ *
+ * The head node serves as the starting point for all levels and contains
+ * forward pointers to the first actual node at each level.
+ */
 SkipList::SkipList(int max_lvl) : max_level(max_lvl), current_level(1) {
   head = std::make_shared<SkipListNode>("", "", max_level, 0);
   dis_01 = std::uniform_int_distribution<>(0, 1);
@@ -63,6 +95,25 @@ SkipList::SkipList(int max_lvl) : max_level(max_lvl), current_level(1) {
   gen = std::mt19937(std::random_device()());
 }
 
+/**
+ * @brief Generates a random level for new skip list nodes
+ *
+ * @return Random level between 1 and max_level
+ *
+ * Uses a coin-flipping approach to determine the level:
+ * - Starts at level 1
+ * - With 50% probability, increments the level
+ * - Continues until coin flip fails or max_level is reached
+ *
+ * This ensures the level distribution follows:
+ * - Level 1: 100% of nodes
+ * - Level 2: 50% of nodes
+ * - Level 3: 25% of nodes
+ * - And so on...
+ *
+ * This probabilistic approach maintains the skip list properties
+ * while keeping the implementation simple and efficient.
+ */
 int SkipList::random_level() {
   int level = 1;
   // 通过"抛硬币"的方式随机生成层数：
@@ -75,7 +126,24 @@ int SkipList::random_level() {
   return level;
 }
 
-// 插入或更新键值对
+/**
+ * @brief Inserts or updates a key-value pair in the skip list
+ *
+ * @param key The key to insert or update
+ * @param value The value to associate with the key
+ * @param tranc_id Transaction ID for MVCC support
+ *
+ * This method implements the core insertion logic for the skip list:
+ * 1. Generates a random level for the new node
+ * 2. Searches for the appropriate insertion position at each level
+ * 3. Handles both new insertions and updates to existing keys
+ * 4. Updates memory usage tracking
+ * 5. Maintains backward pointers for efficient range queries
+ *
+ * For transactional support, if a key with the same transaction ID
+ * already exists, it updates the value instead of creating a new node.
+ * This ensures that each transaction sees a consistent view of the data.
+ */
 void SkipList::put(const std::string& key, const std::string& value, uint64_t tranc_id) {
   spdlog::trace("SkipList--put({}, {}, {})", key, value, tranc_id);
 

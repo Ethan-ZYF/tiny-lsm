@@ -1,3 +1,11 @@
+/**
+ * @file engine.h
+ * @brief LSM (Log-Structured Merge) tree storage engine implementation
+ *
+ * This file contains the main LSM storage engine classes that provide
+ * key-value storage functionality with ACID transaction support.
+ */
+
 #pragma once
 
 #include <cstddef>
@@ -17,29 +25,70 @@ namespace tiny_lsm {
 
 class Level_Iterator;
 
+/**
+ * @class LSMEngine
+ * @brief Core LSM storage engine implementation
+ *
+ * The LSMEngine class implements the core functionality of the Log-Structured
+ * Merge tree storage engine, including memory tables, SST files, compaction,
+ * and transaction support.
+ */
 class LSMEngine : public std::enable_shared_from_this<LSMEngine> {
  public:
-  std::string data_dir;
-  MemTable memtable;
-  std::map<size_t, std::deque<size_t>> level_sst_ids;
-  std::unordered_map<size_t, std::shared_ptr<SST>> ssts;
-  std::shared_mutex ssts_mtx;
-  std::shared_ptr<BlockCache> block_cache;
-  std::weak_ptr<TranManager> tran_manager;
-  size_t next_sst_id = 0;
-  size_t cur_max_level = 0;
+  std::string data_dir;                                    ///< Directory path for storing data files
+  MemTable memtable;                                       ///< In-memory write buffer
+  std::map<size_t, std::deque<size_t>> level_sst_ids;     ///< SST file IDs organized by level
+  std::unordered_map<size_t, std::shared_ptr<SST>> ssts;  ///< Map of SST file IDs to SST objects
+  std::shared_mutex ssts_mtx;                             ///< Mutex for thread-safe SST access
+  std::shared_ptr<BlockCache> block_cache;               ///< Block cache for performance optimization
+  std::weak_ptr<TranManager> tran_manager;               ///< Transaction manager reference
+  size_t next_sst_id = 0;                                 ///< Next available SST file ID
+  size_t cur_max_level = 0;                               ///< Current maximum level number
 
  public:
+  /**
+   * @brief Construct a new LSMEngine object
+   * @param path Directory path for storing data files
+   */
   LSMEngine(std::string path);
+
+  /**
+   * @brief Destroy the LSMEngine object
+   */
   ~LSMEngine();
 
+  /**
+   * @brief Get a key-value pair from the LSM tree
+   * @param key Key to search for
+   * @param tranc_id Transaction ID for visibility checks
+   * @return Optional pair containing value and transaction ID if found
+   */
   std::optional<std::pair<std::string, uint64_t>> get(const std::string& key, uint64_t tranc_id);
+
+  /**
+   * @brief Get multiple key-value pairs in batch
+   * @param keys Vector of keys to search for
+   * @param tranc_id Transaction ID for visibility checks
+   * @return Vector of pairs containing key and optional value with transaction ID
+   */
   std::vector<std::pair<std::string, std::optional<std::pair<std::string, uint64_t>>>> get_batch(
       const std::vector<std::string>& keys, uint64_t tranc_id);
 
+  /**
+   * @brief Get a value from SST files only (skip memtable)
+   * @param key Key to search for
+   * @param tranc_id Transaction ID for visibility checks
+   * @return Optional pair containing value and transaction ID if found
+   */
   std::optional<std::pair<std::string, uint64_t>> sst_get_(const std::string& key, uint64_t tranc_id);
 
-  // 如果触发了刷盘, 返回当前刷入sst的最大事务id
+  /**
+   * @brief Insert or update a key-value pair
+   * @param key Key to insert/update
+   * @param value Value to store
+   * @param tranc_id Transaction ID for the operation
+   * @return Maximum transaction ID of SSTs if flush was triggered, 0 otherwise
+   */
   uint64_t put(const std::string& key, const std::string& value, uint64_t tranc_id);
 
   uint64_t put_batch(const std::vector<std::pair<std::string, std::string>>& kvs, uint64_t tranc_id);
