@@ -1,0 +1,354 @@
+/**
+ * @file redis_resp_protocol.dox
+ * @brief Redis RESP Protocol Implementation Guide
+ * @details This document describes the Redis Serialization Protocol (RESP)
+ *          implementation for the TinyLSM Redis-compatible server.
+ */
+
+/**
+ * @page redis_resp_protocol Redis RESP Protocol Implementation
+ * @brief Complete guide to implementing Redis commands using RESP protocol
+ *
+ * This page documents the Redis Serialization Protocol (RESP) implementation
+ * and provides examples of common Redis commands and their encoding.
+ *
+ * ## RESP Protocol Overview
+ *
+ * Redis Serialization Protocol (RESP) is a text-based protocol designed for
+ * simplicity and human readability. It uses special prefixes to indicate
+ * different data types:
+ * - `*` - Arrays
+ * - `$` - Bulk strings
+ * - `:` - Integers
+ * - `+` - Simple strings
+ * - `-` - Errors
+ *
+ * ## Common Redis Commands
+ *
+ * Below are examples of common Redis commands and their RESP encoding:
+ *
+ * ### SET Command
+ * **Set the value of a key**
+ *
+ * Command format:
+ * ```
+ * *3
+ * $3
+ * SET
+ * $3
+ * key
+ * $5
+ * value
+ * ```
+ *
+ * Explanation:
+ * - `*3` indicates 3 elements follow
+ * - `$3` indicates first element is 3-character string "SET"
+ * - `$3` indicates second element is 3-character string "key"
+ * - `$5` indicates third element is 5-character string "value"
+ *
+ * ### GET Command
+ * **Get the value of a key**
+ *
+ * Command format:
+ * ```
+ * *2
+ * $3
+ * GET
+ * $3
+ * key
+ * ```
+ *
+ * Explanation:
+ * - `*2` indicates 2 elements follow
+ * - `$3` indicates first element is 3-character string "GET"
+ * - `$3` indicates second element is 3-character string "key"
+ *
+ * ### DEL Command
+ * **Delete one or more keys**
+ *
+ * Command format:
+ * ```
+ * *3
+ * $3
+ * DEL
+ * $3
+ * key1
+ * $3
+ * key2
+ * ```
+ *
+ * Explanation:
+ * - `*3` indicates 3 elements follow
+ * - `$3` indicates first element is 3-character string "DEL"
+ * - `$3` indicates second element is 3-character string "key1"
+ * - `$3` indicates third element is 3-character string "key2"
+ *
+ * ### INCR Command
+ * **Increment the integer value of a key by 1**
+ *
+ * Command format:
+ * ```
+ * *2
+ * $4
+ * INCR
+ * $3
+ * key
+ * ```
+ *
+ * Explanation:
+ * - `*2` indicates 2 elements follow
+ * - `$4` indicates first element is 4-character string "INCR"
+ * - `$3` indicates second element is 3-character string "key"
+ *
+ * ### DECR Command
+ * **Decrement the integer value of a key by 1**
+ *
+ * Command format:
+ * ```
+ * *2
+ * $4
+ * DECR
+ * $3
+ * key
+ * ```
+ *
+ * Explanation:
+ * - `*2` indicates 2 elements follow
+ * - `$4` indicates first element is 4-character string "DECR"
+ * - `$3` indicates second element is 3-character string "key"
+ *
+ * ### EXPIRE Command
+ * **Set a key's time to live in seconds**
+ *
+ * Command format:
+ * ```
+ * *3
+ * $7
+ * EXPIRE
+ * $3
+ * key
+ * $2
+ * 60
+ * ```
+ *
+ * Explanation:
+ * - `*3` indicates 3 elements follow
+ * - `$7` indicates first element is 7-character string "EXPIRE"
+ * - `$3` indicates second element is 3-character string "key"
+ * - `$2` indicates third element is 2-character string "60"
+ *
+ * ### TTL Command
+ * **Get the time to live for a key in seconds**
+ *
+ * Command format:
+ * ```
+ * *2
+ * $3
+ * TTL
+ * $3
+ * key
+ * ```
+ *
+ * Explanation:
+ * - `*2` indicates 2 elements follow
+ * - `$3` indicates first element is 3-character string "TTL"
+ * - `$3` indicates second element is 3-character string "key"
+ *
+ * ### HSET Command
+ * **Set the value of a hash field**
+ *
+ * Command format:
+ * ```
+ * *4
+ * $4
+ * HSET
+ * $3
+ * hash
+ * $3
+ * field
+ * $5
+ * value
+ * ```
+ *
+ * Explanation:
+ * - `*4` indicates 4 elements follow
+ * - `$4` indicates first element is 4-character string "HSET"
+ * - `$3` indicates second element is 3-character string "hash"
+ * - `$3` indicates third element is 3-character string "field"
+ * - `$5` indicates fourth element is 5-character string "value"
+ *
+ * ### HGET Command
+ * **Get the value of a hash field**
+ *
+ * Command format:
+ * ```
+ * *3
+ * $4
+ * HGET
+ * $3
+ * hash
+ * $5
+ * field
+ * ```
+ *
+ * Explanation:
+ * - `*3` indicates 3 elements follow
+ * - `$4` indicates first element is 4-character string "HGET"
+ * - `$3` indicates second element is 3-character string "hash"
+ * - `$5` indicates third element is 5-character string "field"
+ *
+ * ### LPUSH Command
+ * **Insert one or more values at the head of a list**
+ *
+ * Command format:
+ * ```
+ * *3
+ * $5
+ * LPUSH
+ * $5
+ * mylist
+ * $4
+ * item
+ * ```
+ *
+ * Explanation:
+ * - `*3` indicates 3 elements follow
+ * - `$5` indicates first element is 5-character string "LPUSH"
+ * - `$5` indicates second element is 5-character string "mylist"
+ * - `$4` indicates third element is 4-character string "item"
+ *
+ * ### LRANGE Command
+ * **Get a range of elements from a list**
+ *
+ * Command format:
+ * ```
+ * *4
+ * $6
+ * LRANGE
+ * $5
+ * mylist
+ * $1
+ * 0
+ * $1
+ * 1
+ * ```
+ *
+ * Explanation:
+ * - `*4` indicates 4 elements follow
+ * - `$6` indicates first element is 6-character string "LRANGE"
+ * - `$5` indicates second element is 5-character string "mylist"
+ * - `$1` indicates third element is 1-character string "0"
+ * - `$1` indicates fourth element is 1-character string "1"
+ *
+ * ## Implementation Example
+ *
+ * Based on the above commands and their RESP encoding, we can implement
+ * additional command processing logic in the server code. Below is an
+ * extended handleRequest function that adds support for DEL, INCR, DECR,
+ * EXPIRE, TTL, HSET, HGET, LPUSH, and LRANGE commands.
+ *
+ * ### Extended handleRequest Function
+ *
+ * ```cpp
+ * std::string handleRequest(const std::string &request) {
+ *     size_t pos = 0;
+ *
+ *     // Check if request starts with '*'
+ *     if (request.empty() || request[pos] != '*') {
+ *         LOG_ERROR << "Protocol error: expected '*'";
+ *         return "-ERR Protocol error: expected '*'\r\n";
+ *     }
+ *
+ *     // Parse number of array elements
+ *     int numElements = 0;
+ *     try {
+ *         numElements = std::stoi(request.substr(pos + 1)); // Skip '*'
+ *         LOG_INFO << "Number of elements: " << numElements;
+ *     } catch (const std::exception &) {
+ *         LOG_ERROR << "Protocol error: invalid number of elements";
+ *         return "-ERR Protocol error: invalid number of elements\r\n";
+ *     }
+ *     pos += request.find('\r', pos) + 2; // Skip '\r\n'
+ *
+ *     std::vector<std::string> args;
+ *     for (int i = 0; i < numElements; ++i) {
+ *         // Check if element starts with '$'
+ *         if (pos >= request.size() || request[pos] != '$') {
+ *             LOG_ERROR << "Protocol error: expected '$'";
+ *             return "-ERR Protocol error: expected '$'\r\n";
+ *         }
+ *
+ *         // Parse bulk string length
+ *         int len = 0;
+ *         try {
+ *             len = std::stoi(request.substr(pos + 1)); // Skip '$'
+ *             LOG_INFO << "Bulk string length: " << len;
+ *         } catch (const std::exception &) {
+ *             LOG_ERROR << "Protocol error: invalid bulk string length";
+ *             return "-ERR Protocol error: invalid bulk string length\r\n";
+ *         }
+ *         pos += request.find('\r', pos) + 2; // Skip '\r\n'
+ *
+ *         // Check if enough characters available for specified length
+ *         if (pos + len > request.size()) {
+ *             LOG_ERROR << "Protocol error: bulk string length exceeds request size";
+ *             return "-ERR Protocol error: bulk string length exceeds request size\r\n";
+ *         }
+ *
+ *         // Extract bulk string content
+ *         std::string bulkString = request.substr(pos, len);
+ *         LOG_INFO << "Bulk string content: " << bulkString;
+ *         args.push_back(bulkString);
+ *         pos += len + 2; // Skip data and '\r\n'
+ *     }
+ *
+ *     // Process commands
+ *     if (args[0] == "SET") {
+ *         if (args.size() != 3)
+ *             return "-ERR wrong number of arguments for 'SET' command\r\n";
+ *         kvStore_[args[1]] = args[2];
+ *         return "+OK\r\n";
+ *     } else if (args[0] == "GET") {
+ *         if (args.size() != 2)
+ *             return "-ERR wrong number of arguments for 'GET' command\r\n";
+ *         auto it = kvStore_.find(args[1]);
+ *         if (it != kvStore_.end()) {
+ *             return "$" + std::to_string(it->second.size()) + "\r\n" + it->second + "\r\n";
+ *         } else {
+ *             return "$-1\r\n"; // Key does not exist
+ *         }
+ *     }
+ *     // ... Additional command implementations ...
+ * }
+ * ```
+ *
+ * ## Testing and Validation
+ *
+ * You can use redis-cli to test these newly implemented commands:
+ *
+ * ```bash
+ * # Test DEL
+ * redis-cli -p 6379 SET key1 "value1"
+ * redis-cli -p 6379 SET key2 "value2"
+ * redis-cli -p 6379 DEL key1 key2
+ *
+ * # Test INCR and DECR
+ * redis-cli -p 6379 SET counter 10
+ * redis-cli -p 6379 INCR counter
+ * redis-cli -p 6379 DECR counter
+ *
+ * # Test EXPIRE and TTL
+ * redis-cli -p 6379 SET tempKey "tempValue"
+ * redis-cli -p 6379 EXPIRE tempKey 60
+ * redis-cli -p 6379 TTL tempKey
+ *
+ * # Test HSET and HGET
+ * redis-cli -p 6379 HSET myhash field1 "Hello"
+ * redis-cli -p 6379 HGET myhash field1
+ *
+ * # Test LPUSH and LRANGE
+ * redis-cli -p 6379 LPUSH mylist item1 item2 item3
+ * redis-cli -p 6379 LRANGE mylist 0 2
+ * ```
+ */

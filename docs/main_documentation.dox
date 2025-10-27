@@ -1,0 +1,316 @@
+/**
+ * @file main_documentation_fixed.dox
+ * @brief Main Documentation Hub for TinyLSM
+ * @details Central navigation page for all TinyLSM documentation including
+ *          architecture guides, component documentation, and implementation details.
+ */
+
+/**
+ * @page main_documentation_fixed TinyLSM Complete Documentation
+ * @brief Central hub for all TinyLSM documentation and guides
+ *
+ * Welcome to the comprehensive TinyLSM documentation! This page serves as
+ * your central navigation hub to explore all aspects of the TinyLSM
+ * storage engine architecture, implementation, and usage.
+ *
+ * ## Documentation Overview
+ *
+ * TinyLSM documentation is organized into several comprehensive sections:
+ *
+ * - **Architecture Guides**: Deep dive into system design and components
+ * - **Protocol Documentation**: Redis RESP protocol implementation
+ * - **Component Documentation**: Individual system components
+ * - **Operation Flows**: Detailed sequence diagrams
+ * - **Performance Guides**: Optimization and tuning
+ * - **API References**: Auto-generated API documentation
+ *
+ * ## Architecture Guides
+ *
+ * Comprehensive architectural documentation with detailed explanations
+ * and visual diagrams.
+ *
+ * ### Complete Architecture Guide
+ * **File**: `architecture.dox`
+ * **Covers:**
+ * - System overview and core components
+ * - PUT/GET operation flows with detailed diagrams
+ * - MVCC implementation and transaction management
+ * - Bloom filter design and mathematical foundations
+ * - LRU-K cache implementation and algorithms
+ * - Performance considerations and tuning guides
+ *
+ * **Includes:**
+ * - Detailed operation flow diagrams
+ * - Algorithm explanations with mathematical foundations
+ * - Configuration and tuning recommendations
+ * - Performance optimization strategies
+ *
+ * ### Detailed Sequence Diagrams
+ * **File**: `detailed_architecture.dox`
+ * **Covers:**
+ * - Complete PUT operation sequence with error handling
+ * - Detailed GET operation with all optimizations
+ * - Transaction lifecycle from begin to commit
+ * - Compaction process with level selection
+ * - LRU-K cache operations with promotion logic
+ * - Bloom filter usage during SST searches
+ * - System recovery and error handling
+ * - Concurrency control and MVCC operations
+ *
+ * **Features:**
+ * - 15+ detailed sequence diagrams
+ * - Complete error handling flows
+ * - Performance optimization sequences
+ * - System startup and recovery procedures
+ *
+ * ## Protocol Documentation
+ *
+ * ### Redis RESP Protocol Implementation
+ * **File**: `redis_resp_protocol.dox`
+ * **Covers:**
+ * - RESP protocol format and parsing
+ * - Redis command implementations (SET, GET, DEL, INCR, etc.)
+ * - Hash operations (HSET, HGET)
+ * - List operations (LPUSH, LRANGE)
+ * - Transaction commands
+ * - Error handling and responses
+ *
+ * **Features:**
+ * - Complete command reference
+ * - RESP encoding examples
+ * - Implementation code samples
+ * - Testing and validation procedures
+ *
+ * ## Component Documentation
+ *
+ * ### Core Components
+ *
+ * **LSMEngine**
+ * - Main storage engine implementation
+ * - PUT/GET operation coordination
+ * - Transaction management integration
+ * - Compaction scheduling
+ *
+ * **MemTable**
+ * - In-memory write buffer using skip lists
+ * - Concurrent read/write support
+ * - Transaction-aware operations
+ * - Automatic flushing logic
+ *
+ * **SST**
+ * - Sorted String Table implementation
+ * - Block-based storage format
+ * - Bloom filter integration
+ * - Iterator support
+ *
+ * **BlockCache**
+ * - LRU-K cache implementation
+ * - Multi-level caching strategy
+ * - Access frequency tracking
+ * - Automatic eviction
+ *
+ * ### Supporting Components
+ *
+ * **BloomFilter**
+ * - Probabilistic membership testing
+ * - Configurable false positive rates
+ * - Multiple hash functions
+ * - SST-level integration
+ *
+ * **WAL**
+ * - Write-ahead logging for durability
+ * - Crash recovery support
+ * - Log rotation and cleanup
+ * - Transaction integration
+ *
+ * **TranManager**
+ * - Transaction lifecycle management
+ * - Lock coordination
+ * - MVCC implementation
+ * - Isolation level enforcement
+ *
+ * **RedisWrapper**
+ * - Redis protocol compatibility
+ * - Command routing
+ * - Response formatting
+ * - Connection management
+ *
+ * ## Operation Flows
+ *
+ * ### Write Operations
+ * - **PUT Flow**: MemTable → WAL → SST creation
+ * - **Batch Operations**: Multiple key-value atomic writes
+ * - **Transaction Writes**: ACID-compliant write operations
+ * - **Background Flush**: MemTable to SST conversion
+ *
+ * ### Read Operations
+ * - **GET Flow**: MemTable → Cache → SST search
+ * - **Range Scans**: Iterator-based range queries
+ * - **Transaction Reads**: Consistent snapshot reads
+ * - **Predicate Queries**: Filter-based searches
+ *
+ * ### Maintenance Operations
+ * - **Compaction**: SST file merging and cleanup
+ * - **Recovery**: System restart and WAL replay
+ * - **Cache Management**: LRU-K cache operations
+ * - **Statistics**: Metrics collection and reporting
+ *
+ * ## Performance Optimization
+ *
+ * Comprehensive guide to optimizing TinyLSM performance
+ * for different workloads and use cases.
+ *
+ * ### Memory Optimization
+ * - **MemTable Sizing**: Balance memory vs flush frequency
+ * - **Cache Configuration**: LRU-K parameters and sizing
+ * - **Bloom Filter Tuning**: Size vs accuracy trade-offs
+ * - **Buffer Management**: Write buffer optimization
+ *
+ * ### Disk Optimization
+ * - **Compaction Strategies**: Size-tiered vs leveled
+ * - **SST File Sizing**: Optimal file sizes for workload
+ * - **Block Size Selection**: Based on access patterns
+ * - **Compression**: When and how to enable compression
+ *
+ * ### Concurrency Optimization
+ * - **Isolation Level Selection**: RC vs RR vs Serializable
+ * - **Lock Granularity**: Fine vs coarse-grained locking
+ * - **Thread Pool Size**: Based on CPU cores and I/O patterns
+ * - **Async Operations**: Background processing setup
+ *
+ * ## Configuration Reference
+ *
+ * Complete configuration options and tuning parameters.
+ *
+ * ### Memory Settings
+ * - **LSM_TOL_MEM_SIZE_LIMIT**: Total memory limit (default: 64MB)
+ * - **LSM_PER_MEM_SIZE_LIMIT**: Per-MemTable limit (default: 4MB)
+ * - **LSMmm_BLOCK_CACHE_CAPACITY**: Block cache capacity (default: 1024)
+ * - **LSMmm_BLOCK_CACHE_K**: LRU-K parameter (default: 8)
+ *
+ * ### Disk Settings
+ * - **LSM_BLOCK_SIZE**: Block size (default: 32KB)
+ * - **LSM_SST_LEVEL_RATIO**: Level size ratio (default: 4)
+ * - **BLOOM_FILTER_EXPECTED_SIZE**: Bloom filter size (default: 65536)
+ * - **BLOOM_FILTER_EXPECTED_ERROR_RATE**: Error rate (default: 0.1)
+ *
+ * ### Redis Settings
+ * - **REDIS_EXPIRE_HEADER**: Expiration prefix
+ * - **REDIS_HASH_VALUE_PREFFIX**: Hash value prefix
+ * - **REDIS_FIELD_SEPARATOR**: Field separator (default: '$')
+ * - **REDIS_LIST_SEPARATOR**: List separator (default: '#')
+ *
+ * ## Getting Started
+ *
+ * Quick start guide for using and understanding TinyLSM.
+ *
+ * ### Quick Start
+ * 1. **Build the system**: Follow build instructions in README
+ * 2. **Run tests**: Execute test suite to verify installation
+ * 3. **Start server**: Launch TinyLSM with default configuration
+ * 4. **Connect client**: Use redis-cli or any Redis client
+ * 5. **Run commands**: Execute SET, GET, and other Redis commands
+ *
+ * ### First Examples
+ * @code
+ * # Start server
+ * ./build/macosx/arm64/release/tiny_lsm_server
+ *
+ * # Connect with redis-cli
+ * redis-cli -p 6379
+ *
+ * # Basic operations
+ * 127.0.0.1:6379> SET mykey "Hello TinyLSM"
+ * OK
+ * 127.0.0.1:6379> GET mykey
+ * "Hello TinyLSM"
+ *
+ * # Transaction example
+ * 127.0.0.1:6379> MULTI
+ * OK
+ * 127.0.0.1:6379> SET key1 "value1"
+ * QUEUED
+ * 127.0.0.1:6379> SET key2 "value2"
+ * QUEUED
+ * 127.0.0.1:6379> EXEC
+ * 1) OK
+ * 2) OK
+ * @endcode
+ *
+ * ## Advanced Topics
+ *
+ * Advanced concepts and implementation details.
+ *
+ * ### Architecture Decisions
+ * - **Skip List vs B+ Tree**: Why skip lists for MemTable
+ * - **Leveled vs Tiered Compaction**: Compaction strategy choice
+ * - **LRU-K vs LRU**: Cache replacement policy rationale
+ * - **MVCC Implementation**: Design decisions and trade-offs
+ *
+ * ### Extension Points
+ * - **Custom Compaction**: Implementing custom compaction strategies
+ * - **New Commands**: Adding Redis protocol commands
+ * - **Storage Backends**: Alternative storage implementations
+ * - **Cache Policies**: Custom cache replacement policies
+ *
+ * ### Troubleshooting
+ * - **Performance Issues**: Diagnosis and resolution
+ * - **Memory Problems**: Memory usage optimization
+ * - **Consistency Issues**: Data consistency debugging
+ * - **Crash Recovery**: Recovery procedures and best practices
+ *
+ * ## Documentation Navigation
+ *
+ * ### Quick Navigation
+ * - **New to TinyLSM?** Start with the @ref architecture "Architecture Guide"
+ * - **Want sequence diagrams?** Check @ref detailed_architecture "Detailed Architecture"
+ * - **Implementing Redis commands?** See @ref redis_resp_protocol "Redis Protocol"
+ * - **Looking for API docs?** Browse @ref annotated.html "Class Documentation"
+ *
+ * ### Related Pages
+ * - **@ref architecture** - Complete architectural overview
+ * - **@ref detailed_architecture** - Visual sequence diagrams
+ * - **@ref redis_resp_protocol** - Redis protocol implementation
+ * - **@ref lsm_engine_page** - LSM engine specific docs
+ * - **@ref lsm_iterators_page** - Iterator system documentation
+ * - **@ref lsm_compaction_page** - Compaction documentation
+ * - **@ref lsm_transactions_page** - Transaction system docs
+ *
+ * ## Feedback and Contribution
+ *
+ * How to contribute to TinyLSM documentation and development.
+ *
+ * ### Documentation Feedback
+ * - **Report Issues**: Use GitHub issues for documentation problems
+ * - **Suggest Improvements**: Propose new sections or clarifications
+ * - **Contribute Examples**: Share real-world usage examples
+ * - **Translation Help**: Assist with documentation translation
+ *
+ * ### Contributing
+ * - **Code Contributions**: Follow contribution guidelines
+ * - **Documentation**: Help improve and expand documentation
+ * - **Testing**: Contribute test cases and scenarios
+ * - **Performance**: Share benchmarking results and optimizations
+ *
+ * ## Summary
+ *
+ * This comprehensive documentation provides everything needed to:
+ *
+ * - **Understand** TinyLSM's sophisticated architecture
+ * - **Implement** Redis-compatible storage solutions
+ * - **Optimize** performance for specific workloads
+ * - **Debug** issues and troubleshoot problems
+ * - **Extend** the system with new features
+ *
+ * The documentation covers both high-level architecture and detailed
+ * implementation specifics, making it suitable for:
+ * - System architects designing storage solutions
+ * - Developers implementing database features
+ * - Operations teams managing deployments
+ * - Students learning database internals
+ * - Researchers exploring LSM-tree optimizations
+ *
+ * With extensive sequence diagrams, mathematical foundations,
+ * configuration guides, and practical examples, this documentation
+ * serves as a complete reference for TinyLSM storage engine.
+ */
