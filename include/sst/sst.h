@@ -1,3 +1,5 @@
+#pragma once
+
 /**
  * @file sst.h
  * @brief SSTable (Sorted String Table) implementation for LSM-Tree

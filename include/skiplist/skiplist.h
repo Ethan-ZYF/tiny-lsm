@@ -1,3 +1,4 @@
+#pragma once
 /**
  * @file skiplist.h
  * @brief Skip list implementation for in-memory key-value storage
@@ -32,7 +33,8 @@ struct SkipListNode {
   std::string value_;                                   ///< Value stored in the node
   uint64_t tranc_id_;                                   ///< Transaction ID
   std::vector<std::shared_ptr<SkipListNode>> forward_;  ///< Array of forward pointers to next nodes at different levels
-  std::vector<std::weak_ptr<SkipListNode>> backward_;   ///< Array of backward pointers to previous nodes at different levels
+  std::vector<std::weak_ptr<SkipListNode>>
+      backward_;  ///< Array of backward pointers to previous nodes at different levels
   /**
    * @brief Constructor for SkipListNode
    * @param k Key string
@@ -183,7 +185,7 @@ class SkipListIterator : public BaseIterator {
   uint64_t get_tranc_id() const override;
 
  private:
-  std::shared_ptr<SkipListNode> current;  ///< Current node being iterated
+  std::shared_ptr<SkipListNode> current;                      ///< Current node being iterated
   std::shared_ptr<std::shared_lock<std::shared_mutex>> lock;  ///< Read lock held during iteration
 };
 

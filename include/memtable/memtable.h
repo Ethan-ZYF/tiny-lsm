@@ -1,3 +1,5 @@
+#pragma once
+
 /**
  * @file memtable.h
  * @brief In-memory write buffer for LSM-Tree storage engine
