@@ -1,5 +1,4 @@
 #include "../../include/block/block.h"
-#include <sys/types.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -13,70 +12,80 @@
 namespace tiny_lsm {
 Block::Block(size_t capacity) : capacity(capacity) {}
 
-std::vector<uint8_t> Block::encode() {
-  // 1. Reserve space for the final byte vector.
-  // The total size is the size of the data, plus the size of all offsets in bytes,
-  // plus the size of the 'num_of_elements' field.
-  std::vector<uint8_t> encoded_block;
-  encoded_block.reserve(data.size() * sizeof(uint8_t) + offsets.size() * sizeof(uint16_t) + sizeof(uint16_t));
-
-  // 2. Copy the Data Section.
-  // The `data` member already contains all entries in their serialized format.
-  encoded_block.insert(encoded_block.end(), data.begin(), data.end());
-
-  // 3. Encode and append the Offset Section.
-  // Each offset is a uint16_t, which we serialize into 2 bytes in big-endian order.
-  for (const uint16_t offset : offsets) {
-    encoded_block.push_back(static_cast<uint8_t>(offset & 0xFF));  // LSB
-    encoded_block.push_back(static_cast<uint8_t>(offset >> 8));    // MSB
+std::vector<uint8_t> Block::encode(bool with_hash) {
+  // 计算总大小：数据段 + 偏移数组(每个偏移2字节) + 元素个数(2字节)
+  size_t total_bytes = data.size() * sizeof(uint8_t) + offsets.size() * sizeof(uint16_t) + sizeof(uint16_t);
+  if (with_hash) {
+    total_bytes += sizeof(uint32_t);  // 如果需要哈希值, 增加4字节
   }
+  std::vector<uint8_t> encoded(total_bytes, 0);
 
-  // 4. Encode and append the number of elements (Extra Section).
-  // This is the size of the offsets vector, stored as a uint16_t.
-  uint16_t num_elements = static_cast<uint16_t>(offsets.size());
-  encoded_block.push_back(static_cast<uint8_t>(num_elements & 0xFF));  // LSB
-  encoded_block.push_back(static_cast<uint8_t>(num_elements >> 8));    // MSB
+  // 1. 复制数据段
+  memcpy(encoded.data(), data.data(), data.size() * sizeof(uint8_t));
 
-  return encoded_block;
+  // 2. 复制偏移数组
+  size_t offset_pos = data.size() * sizeof(uint8_t);
+  memcpy(encoded.data() + offset_pos,
+         offsets.data(),                    // vector 的连续内存起始位置
+         offsets.size() * sizeof(uint16_t)  // 总字节数
+  );
+
+  // 3. 写入元素个数
+  size_t num_pos = data.size() * sizeof(uint8_t) + offsets.size() * sizeof(uint16_t);
+  uint16_t num_elements = offsets.size();
+  memcpy(encoded.data() + num_pos, &num_elements, sizeof(uint16_t));
+  if (with_hash) {
+    // 4. 计算哈希值并写入
+    uint32_t hash_value = std::hash<std::string_view>{}(
+        std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size() - sizeof(uint32_t)));
+    memcpy(encoded.data() + num_pos + sizeof(uint16_t), &hash_value, sizeof(uint32_t));
+  }
+  return encoded;
 }
 
 std::shared_ptr<Block> Block::decode(const std::vector<uint8_t>& encoded, bool with_hash) {
-  // 有哈希则会在后面附加4字节的哈希值
-  if (encoded.size() < sizeof(uint16_t) + (with_hash ? 4 : 0)) {
-    throw std::runtime_error("Encoded data too small to contain num_of_elements");
+  // 使用 make_shared 创建对象
+  auto block = std::make_shared<Block>();
+
+  // 1. 安全性检查
+  if (with_hash && encoded.size() <= sizeof(uint16_t) + sizeof(uint32_t)) {
+    throw std::runtime_error("Encoded data too small");
   }
-  // 哈希校验
+
+  // 2. 读取元素个数
+  uint16_t num_elements;
+  size_t num_elements_pos = encoded.size() - sizeof(uint16_t);
   if (with_hash) {
-    size_t hash_pos = encoded.size() - 4;
-    uint32_t stored_hash;
-    memcpy(&stored_hash, encoded.data() + hash_pos, sizeof(uint32_t));
-    uint32_t computed_hash = compute_hash(&encoded[0], hash_pos);
-    if (stored_hash != computed_hash) {
-      throw std::runtime_error("Hash mismatch: data may be corrupted");
+    num_elements_pos -= sizeof(uint32_t);
+    auto hash_pos = encoded.size() - sizeof(uint32_t);
+    uint32_t hash_value;
+    memcpy(&hash_value, encoded.data() + hash_pos, sizeof(uint32_t));
+
+    uint32_t compute_hash = std::hash<std::string_view>{}(
+        std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size() - sizeof(uint32_t)));
+    if (hash_value != compute_hash) {
+      throw std::runtime_error("Block hash verification failed");
     }
   }
-  size_t num_elements_pos = encoded.size() - (with_hash ? 6 : 2);
-  uint16_t num_elements =
-      (static_cast<uint16_t>(encoded[num_elements_pos])) | (static_cast<uint16_t>(encoded[num_elements_pos + 1]) << 8);
-  size_t offsets_size = num_elements * sizeof(uint16_t);
+  memcpy(&num_elements, encoded.data() + num_elements_pos, sizeof(uint16_t));
+
+  // 3. 验证数据大小
   size_t required_size = sizeof(uint16_t) + num_elements * sizeof(uint16_t);
   if (encoded.size() < required_size) {
     throw std::runtime_error("Invalid encoded data size");
   }
-  size_t offsets_start = num_elements_pos - offsets_size;
-  size_t data_size = offsets_start;
-  std::vector<uint8_t> data_section(encoded.begin(), encoded.begin() + data_size);
-  std::vector<uint16_t> offsets_section;
-  offsets_section.reserve(num_elements);
-  for (size_t i = 0; i < num_elements; ++i) {
-    size_t offset_pos = offsets_start + i * sizeof(uint16_t);
-    uint16_t offset =
-        (static_cast<uint16_t>(encoded[offset_pos])) | static_cast<uint16_t>(encoded[offset_pos + 1] << 8);
-    offsets_section.push_back(offset);
-  }
-  std::shared_ptr<Block> block = std::make_shared<Block>(data_size + offsets_size + sizeof(uint16_t));
-  block->data = std::move(data_section);
-  block->offsets = std::move(offsets_section);
+
+  // 4. 计算各段位置
+  size_t offsets_section_start = num_elements_pos - num_elements * sizeof(uint16_t);
+
+  // 5. 读取偏移数组
+  block->offsets.resize(num_elements);
+  memcpy(block->offsets.data(), encoded.data() + offsets_section_start, num_elements * sizeof(uint16_t));
+
+  // 6. 复制数据段
+  block->data.reserve(offsets_section_start);  // 优化内存分配
+  block->data.assign(encoded.begin(), encoded.begin() + offsets_section_start);
+
   return block;
 }
 
@@ -102,101 +111,74 @@ size_t Block::get_offset_at(size_t idx) const {
 }
 
 bool Block::add_entry(const std::string& key, const std::string& value, uint64_t tranc_id, bool force_write) {
-  // TODO Lab 3.1 添加一个键值对到block中
-  // ? 返回值说明：
-  // ? true: 成功添加
-  // ? false: block已满, 拒绝此次添加
-  // 1. 计算新entry的大小
-  size_t entry_size = sizeof(uint16_t) + key.size() + sizeof(uint16_t) + value.size() + sizeof(uint64_t);
-  size_t new_data_size = data.size() + entry_size;
-  size_t new_offsets_size = (offsets.size() + 1) * sizeof(uint16_t);
-  size_t new_total_size = new_data_size + new_offsets_size + sizeof(uint16_t);
-  // 2. 检查是否有足够的空间
-  if (new_total_size > capacity && !force_write && !is_empty()) {
-    return false;  // Not enough space
+  if (!force_write && (cur_size() + key.size() + value.size() + 3 * sizeof(uint16_t) + sizeof(uint64_t) > capacity) &&
+      !offsets.empty()) {
+    return false;
   }
-  // 3. 添加entry到data
-  size_t offset = data.size();
-  // key length
-  uint16_t key_len = static_cast<uint16_t>(key.size());
-  data.insert(data.end(), reinterpret_cast<uint8_t*>(&key_len),
-              reinterpret_cast<uint8_t*>(&key_len) + sizeof(uint16_t));
-  // key
-  data.insert(data.end(), key.begin(), key.end());
-  // value length
-  uint16_t val_len = static_cast<uint16_t>(value.size());
-  data.insert(data.end(), reinterpret_cast<uint8_t*>(&val_len),
-              reinterpret_cast<uint8_t*>(&val_len) + sizeof(uint16_t));
-  // value
-  data.insert(data.end(), value.begin(), value.end());
-  // tranc_id
-  data.insert(data.end(), reinterpret_cast<uint8_t*>(&tranc_id),
-              reinterpret_cast<uint8_t*>(&tranc_id) + sizeof(uint64_t));
-  // 4. 添加offset
-  offsets.push_back(static_cast<uint16_t>(offset));
+  // 计算entry大小：key长度(2B) + key + value长度(2B) + value
+  size_t entry_size = sizeof(uint16_t) + key.size() + sizeof(uint16_t) + value.size() + sizeof(uint64_t);
+  size_t old_size = data.size();
+  data.resize(old_size + entry_size);
+
+  // 写入key长度
+  uint16_t key_len = key.size();
+  memcpy(data.data() + old_size, &key_len, sizeof(uint16_t));
+
+  // 写入key
+  memcpy(data.data() + old_size + sizeof(uint16_t), key.data(), key_len);
+
+  // 写入value长度
+  uint16_t value_len = value.size();
+  memcpy(data.data() + old_size + sizeof(uint16_t) + key_len, &value_len, sizeof(uint16_t));
+
+  // 写入value
+  memcpy(data.data() + old_size + sizeof(uint16_t) + key_len + sizeof(uint16_t), value.data(), value_len);
+
+  // 写入事务id
+  memcpy(data.data() + old_size + sizeof(uint16_t) + key_len + sizeof(uint16_t) + value_len, &tranc_id,
+         sizeof(uint64_t));
+
+  // 记录偏移
+  offsets.push_back(old_size);
   return true;
 }
 
 // 从指定偏移量获取entry的key
 std::string Block::get_key_at(size_t offset) const {
-  // TODO Lab 3.1 从指定偏移量获取entry的key
-  if (offset + sizeof(uint16_t) > data.size()) {
-    throw std::runtime_error("Offset out of range when reading key length");
-  }
   uint16_t key_len;
   memcpy(&key_len, data.data() + offset, sizeof(uint16_t));
-  if (offset + sizeof(uint16_t) + key_len > data.size()) {
-    throw std::runtime_error("Offset out of range when reading key");
-  }
-  std::string key(reinterpret_cast<const char*>(data.data() + offset + sizeof(uint16_t)), key_len);
-  return key;
+  return std::string(reinterpret_cast<const char*>(data.data() + offset + sizeof(uint16_t)), key_len);
 }
 
 // 从指定偏移量获取entry的value
 std::string Block::get_value_at(size_t offset) const {
-  // TODO Lab 3.1 从指定偏移量获取entry的value
-  if (offset + sizeof(uint16_t) > data.size()) {
-    throw std::runtime_error("Offset out of range when reading value length");
-  }
+  // 先获取key长度
   uint16_t key_len;
   memcpy(&key_len, data.data() + offset, sizeof(uint16_t));
-  if (offset + sizeof(uint16_t) + key_len > data.size()) {
-    throw std::runtime_error("Offset out of range when reading value");
-  }
-  std::string key(reinterpret_cast<const char*>(data.data() + offset + sizeof(uint16_t)), key_len);
-  size_t val_offset = offset + sizeof(uint16_t) + key_len;
-  if (val_offset + sizeof(uint16_t) > data.size()) {
-    throw std::runtime_error("Offset out of range when reading value length");
-  }
-  uint16_t val_len;
-  memcpy(&val_len, data.data() + val_offset, sizeof(uint16_t));
-  if (val_offset + sizeof(uint16_t) + val_len > data.size()) {
-    throw std::runtime_error("Offset out of range when reading value");
-  }
-  std::string value(reinterpret_cast<const char*>(data.data() + val_offset + sizeof(uint16_t)), val_len);
-  return value;
+
+  // 计算value长度的位置
+  size_t value_len_pos = offset + sizeof(uint16_t) + key_len;
+  uint16_t value_len;
+  memcpy(&value_len, data.data() + value_len_pos, sizeof(uint16_t));
+
+  // 返回value
+  return std::string(reinterpret_cast<const char*>(data.data() + value_len_pos + sizeof(uint16_t)), value_len);
 }
 
 uint64_t Block::get_tranc_id_at(size_t offset) const {
-  // TODO Lab 3.1 从指定偏移量获取entry的tranc_id
-  // ? 你不需要理解tranc_id的具体含义, 直接返回即可
-  if (offset + sizeof(uint16_t) > data.size()) {
-    throw std::runtime_error("Offset out of range when reading value length for tranc_id");
-  }
+  // 先获取key长度
   uint16_t key_len;
   memcpy(&key_len, data.data() + offset, sizeof(uint16_t));
-  if (offset + sizeof(uint16_t) + key_len + sizeof(uint16_t) > data.size()) {
-    throw std::runtime_error("Offset out of range when reading tranc_id");
-  }
-  size_t val_offset = offset + sizeof(uint16_t) + key_len;
-  uint16_t val_len;
-  memcpy(&val_len, data.data() + val_offset, sizeof(uint16_t));
-  if (val_offset + sizeof(uint16_t) + val_len + sizeof(uint64_t) > data.size()) {
-    throw std::runtime_error("Offset out of range when reading tranc_id");
-  }
-  size_t tranc_id_offset = val_offset + sizeof(uint16_t) + val_len;
+
+  // 计算value长度的位置
+  size_t value_len_pos = offset + sizeof(uint16_t) + key_len;
+  uint16_t value_len;
+  memcpy(&value_len, data.data() + value_len_pos, sizeof(uint16_t));
+
+  // 计算事务id的位置
+  size_t tranc_id_pos = value_len_pos + sizeof(uint16_t) + value_len;
   uint64_t tranc_id;
-  memcpy(&tranc_id, data.data() + tranc_id_offset, sizeof(uint64_t));
+  memcpy(&tranc_id, data.data() + tranc_id_pos, sizeof(uint64_t));
   return tranc_id;
 }
 
@@ -209,7 +191,6 @@ int Block::compare_key_at(size_t offset, const std::string& target) const {
 // 相同的key连续分布, 且相同的key的事务id从大到小排布
 // 这里的逻辑是找到最接近 tranc_id 的键值对的索引位置
 int Block::adjust_idx_by_tranc_id(size_t idx, uint64_t tranc_id) {
-  // TODO Lab3.1 不需要在Lab3.1中实现, 只是进行标记,
   if (idx >= offsets.size()) {
     return -1;  // 索引超出范围
   }
@@ -271,44 +252,36 @@ std::optional<std::string> Block::get_value_binary(const std::string& key, uint6
 }
 
 std::optional<size_t> Block::get_idx_binary(const std::string& key, uint64_t tranc_id) {
-  // TODO Lab 3.1 使用二分查找获取key对应的索引
-  size_t left = 0;
-  size_t right = offsets.size();
-  while (left < right) {
-    size_t mid = left + (right - left) / 2;
-    int cmp = compare_key_at(offsets[mid], key);
+  if (offsets.empty()) {
+    return std::nullopt;
+  }
+  // 二分查找
+  int left = 0;
+  int right = offsets.size() - 1;
+
+  while (left <= right) {
+    int mid = left + (right - left) / 2;
+    size_t mid_offset = offsets[mid];
+
+    int cmp = compare_key_at(mid_offset, key);
+
     if (cmp == 0) {
-      // 找到匹配的key, 但可能有多个相同key, 需要调整到合适的tranc_id
-      int adjusted_idx = adjust_idx_by_tranc_id(mid, tranc_id);
-      if (adjusted_idx != -1) {
-        return adjusted_idx;
-      } else {
-        return mid;
+      // 找到key，返回对应的value
+      // 还需要判断事务id可见性
+      auto new_mid = adjust_idx_by_tranc_id(mid, tranc_id);
+      if (new_mid == -1) {
+        return std::nullopt;
       }
+      return new_mid;
     } else if (cmp < 0) {
+      // 中间的key小于目标key，查找右半部分
       left = mid + 1;
     } else {
-      right = mid;
+      // 中间的key大于目标key，查找左半部分
+      right = mid - 1;
     }
   }
-  return std::nullopt;
-}
 
-std::optional<std::pair<std::shared_ptr<BlockIterator>, std::shared_ptr<BlockIterator>>> Block::iters_preffix(
-    uint64_t tranc_id, const std::string& preffix) {
-  // TODO Lab 3.3 获取前缀匹配的区间迭代器
-  auto result = get_monotony_predicate_iters(tranc_id, [&preffix](const std::string& key) {
-    if (key < preffix) {
-      return 1;
-    }
-    if (key.compare(0, preffix.size(), preffix) == 0) {
-      return 0;
-    }
-    return -1;
-  });
-  if (result.has_value()) {
-    return result;
-  }
   return std::nullopt;
 }
 
@@ -322,41 +295,52 @@ std::optional<std::pair<std::shared_ptr<BlockIterator>, std::shared_ptr<BlockIte
 //   <0: 不满足谓词, 需要向左移动
 std::optional<std::pair<std::shared_ptr<BlockIterator>, std::shared_ptr<BlockIterator>>>
 Block::get_monotony_predicate_iters(uint64_t tranc_id, std::function<int(const std::string&)> predicate) {
-  // TODO: Lab 3.3 使用二分查找获取满足谓词的区间迭代器
-  size_t left = 0;
-  size_t right = offsets.size();
-  // 找到第一个满足谓词的位置
-  while (left < right) {
-    size_t mid = left + (right - left) / 2;
-    std::string key = get_key_at(offsets[mid]);
-    int pred_result = predicate(key);
-    if (pred_result <= 0) {
-      right = mid;
-    } else {
-      left = mid + 1;
-    }
-  }
-  size_t start = left;
-  left = 0;
-  right = offsets.size();
-  // 找到最后一个满足谓词的位置的下一个位置
-  while (left < right) {
-    size_t mid = left + (right - left) / 2;
-    std::string key = get_key_at(offsets[mid]);
-    int pred_result = predicate(key);
-    if (pred_result < 0) {
-      right = mid;
-    } else {
-      left = mid + 1;
-    }
-  }
-  size_t end = left;
-  if (start >= end) {
+  if (offsets.empty()) {
     return std::nullopt;
   }
-  auto it_begin = std::make_shared<BlockIterator>(shared_from_this(), start, tranc_id);
-  auto it_end = std::make_shared<BlockIterator>(shared_from_this(), end, tranc_id);
-  return std::make_optional(std::make_pair(it_begin, it_end));
+
+  // 第一次二分查找，找到第一个满足谓词的位置
+  int left = 0;
+  int right = offsets.size() - 1;
+  int first = -1;
+
+  while (left <= right) {
+    int mid = left + (right - left) / 2;
+    size_t mid_offset = offsets[mid];
+    auto mid_key = get_key_at(mid_offset);
+    int direction = predicate(mid_key);
+    if (direction <= 0) {  // 目标在 mid 左侧
+      right = mid - 1;
+    } else  // 目标在mid右侧
+      left = mid + 1;
+  }
+
+  if (left >= offsets.size() || predicate(get_key_at(offsets[left])) != 0) {
+    return std::nullopt;  // 根本没有任何 key 满足谓词
+  }
+
+  first = left;  // 保留下找到的第一个的位置
+
+  // 第二次二分查找，找到最后一个满足谓词的位置
+  int last = -1;
+  right = offsets.size() - 1;
+  while (left <= right) {
+    int mid = left + (right - left) / 2;
+    size_t mid_offset = offsets[mid];
+    auto mid_key = get_key_at(mid_offset);
+    int direction = predicate(mid_key);
+    if (direction < 0) {
+      right = mid - 1;
+    } else
+      left = mid + 1;
+  }
+  last = left - 1;
+  // 最后进行组合
+  auto it_begin = std::make_shared<BlockIterator>(shared_from_this(), first, tranc_id);
+  auto it_end = std::make_shared<BlockIterator>(shared_from_this(), last + 1, tranc_id);
+
+  return std::make_optional<std::pair<std::shared_ptr<BlockIterator>, std::shared_ptr<BlockIterator>>>(it_begin,
+                                                                                                       it_end);
 }
 
 Block::Entry Block::get_entry_at(size_t offset) const {
@@ -380,18 +364,18 @@ bool Block::is_empty() const {
 }
 
 BlockIterator Block::begin(uint64_t tranc_id) {
-  // TODO Lab 3.2 获取begin迭代器
   return BlockIterator(shared_from_this(), 0, tranc_id);
 }
 
-BlockIterator Block::end() {
-  // TODO Lab 3.2 获取end迭代器
-  return BlockIterator(shared_from_this(), offsets.size(), 0);
+std::optional<std::pair<std::shared_ptr<BlockIterator>, std::shared_ptr<BlockIterator>>> Block::iters_preffix(
+    uint64_t tranc_id, const std::string& preffix) {
+  auto func = [&preffix](const std::string& key) {
+    return -key.compare(0, preffix.size(), preffix);
+  };
+  return get_monotony_predicate_iters(tranc_id, func);
 }
 
-// use std::hash
-uint32_t Block::compute_hash(const uint8_t* data, size_t len) {
-  std::hash<std::string_view> hasher;
-  return static_cast<uint32_t>(hasher(std::string_view(reinterpret_cast<const char*>(data), len)));
+BlockIterator Block::end() {
+  return BlockIterator(shared_from_this(), offsets.size(), 0);
 }
 }  // namespace tiny_lsm

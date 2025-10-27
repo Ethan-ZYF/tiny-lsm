@@ -53,7 +53,7 @@ TEST_F(LSMTest, BasicOperations) {
 // Test persistence across restarts
 TEST_F(LSMTest, Persistence) {
   std::unordered_map<std::string, std::string> kvs;
-  int num = 1000;  // Reduced from 100000 to avoid performance issues
+  int num = 100000;
   {
     LSM lsm(test_dir);
     for (int i = 0; i < num; ++i) {
@@ -62,7 +62,7 @@ TEST_F(LSMTest, Persistence) {
       lsm.put(key, value);
       kvs[key] = value;
 
-      // Delete keys that are multiples of 10 (except 0)
+      // 删除之前被10整除的key
       if (i % 10 == 0 && i != 0) {
         std::string del_key = "key" + std::to_string(i - 10);
         lsm.remove(del_key);
@@ -75,17 +75,18 @@ TEST_F(LSMTest, Persistence) {
   LSM lsm(test_dir);
   for (int i = 0; i < num; ++i) {
     std::string key = "key" + std::to_string(i);
-    auto result = lsm.get(key, true);
-    auto it = kvs.find(key);
-
-    if (it != kvs.end()) {
-      // Key should exist, verify it has the expected value
-      ASSERT_TRUE(result.has_value()) << "Key " << key << " should exist but was not found";
-      EXPECT_EQ(result.value(), it->second);
+    if (kvs.find(key) != kvs.end()) {
+      EXPECT_EQ(lsm.get(key).value(), kvs[key]);
     } else {
-      // Key should not exist, verify it's not found
-      EXPECT_FALSE(result.has_value()) << "Key " << key << " should not exist but found value: "
-                                       << (result.has_value() ? result.value() : "N/A");
+      if (key == "key4410") {
+        // debug
+        auto res = lsm.get("key4410");
+      }
+      if (lsm.get(key).has_value()) {
+        std::cout << "key" << i << " not exist but found" << std::endl;
+        exit(-1);
+      }
+      // EXPECT_FALSE(lsm.get(key).has_value());
     }
   }
 
@@ -110,31 +111,6 @@ TEST_F(LSMTest, LargeScaleOperations) {
   for (const auto &[key, value] : data) {
     EXPECT_EQ(lsm.get(key).value(), value);
   }
-}
-
-// Test mixed operations
-TEST_F(LSMTest, MixedOperations) {
-  LSM lsm(test_dir);
-  std::map<std::string, std::string> reference;
-
-  // Perform mixed operations
-  lsm.put("key1", "value1");
-  reference["key1"] = "value1";
-
-  lsm.put("key2", "value2");
-  reference["key2"] = "value2";
-
-  lsm.remove("key1");
-  reference.erase("key1");
-
-  lsm.put("key3", "value3");
-  reference["key3"] = "value3";
-
-  // Verify final state
-  for (const auto &[key, value] : reference) {
-    EXPECT_EQ(lsm.get(key).value(), value);
-  }
-  EXPECT_FALSE(lsm.get("key1").has_value());
 }
 
 // Test iterator functionality
@@ -162,6 +138,31 @@ TEST_F(LSMTest, IteratorOperations) {
   }
 
   EXPECT_EQ(it == lsm.end(), ref_it == reference.end());
+}
+
+// Test mixed operations
+TEST_F(LSMTest, MixedOperations) {
+  LSM lsm(test_dir);
+  std::map<std::string, std::string> reference;
+
+  // Perform mixed operations
+  lsm.put("key1", "value1");
+  reference["key1"] = "value1";
+
+  lsm.put("key2", "value2");
+  reference["key2"] = "value2";
+
+  lsm.remove("key1");
+  reference.erase("key1");
+
+  lsm.put("key3", "value3");
+  reference["key3"] = "value3";
+
+  // Verify final state
+  for (const auto &[key, value] : reference) {
+    EXPECT_EQ(lsm.get(key).value(), value);
+  }
+  EXPECT_FALSE(lsm.get("key1").has_value());
 }
 
 TEST_F(LSMTest, MonotonyPredicate) {

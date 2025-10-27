@@ -9,8 +9,6 @@
 #include "../../include/config/config.h"
 #include "../../include/consts.h"
 #include "../../include/sst/sst_iterator.h"
-#include "block/blockmeta.h"
-#include "utils/files.h"
 
 namespace tiny_lsm {
 
@@ -20,55 +18,56 @@ namespace tiny_lsm {
 
 std::shared_ptr<SST> SST::open(size_t sst_id, FileObj file, std::shared_ptr<BlockCache> block_cache) {
   auto sst = std::make_shared<SST>();
-  sst->file = std::move(file);
   sst->sst_id = sst_id;
+  sst->file = std::move(file);
   sst->block_cache = block_cache;
-  // 1. 读取文件尾部的 Extra Section
-  if (sst->file.size() < sizeof(uint32_t) * 2 + sizeof(uint64_t) * 2) {
-    throw std::runtime_error("SST file too small to contain Extra Section");
+
+  size_t file_size = sst->file.size();
+  // 读取文件末尾的元数据块
+  if (file_size < sizeof(uint64_t) * 2 + sizeof(uint32_t) * 2) {
+    throw std::runtime_error("Invalid SST file: too small");
   }
 
-  size_t extra_offset = sst->file.size() - (sizeof(uint32_t) * 2 + sizeof(uint64_t) * 2);
-  auto extra_data = sst->file.read_to_slice(extra_offset, sizeof(uint32_t) * 2 + sizeof(uint64_t) * 2);
-  if (extra_data.size() != sizeof(uint32_t) * 2 + sizeof(uint64_t) * 2) {
-    throw std::runtime_error("Failed to read Extra Section from SST file");
-  }
-  memcpy(&sst->meta_block_offset, extra_data.data(), sizeof(uint32_t));
-  memcpy(&sst->bloom_offset, extra_data.data() + sizeof(uint32_t), sizeof(uint32_t));
-  memcpy(&sst->min_tranc_id_, extra_data.data() + sizeof(uint32_t) * 2, sizeof(uint64_t));
-  memcpy(&sst->max_tranc_id_, extra_data.data() + sizeof(uint32_t) * 2 + sizeof(uint64_t), sizeof(uint64_t));
-  // 2. 读取并解析 Meta Section
-  if (sst->meta_block_offset + sizeof(uint32_t) > sst->file.size()) {
-    throw std::runtime_error("Meta block offset out of range");
-  }
-  uint32_t meta_block_size =
-      static_cast<uint32_t>(sst->file.size() - sst->meta_block_offset - sizeof(uint32_t) * 2 - sizeof(uint64_t) * 2);
-  auto meta_block_data = sst->file.read_to_slice(sst->meta_block_offset, meta_block_size);
-  if (meta_block_data.size() != meta_block_size) {
-    throw std::runtime_error("Failed to read Meta Section from SST file");
-  }
-  sst->meta_entries = BlockMeta::decode_meta_from_slice(meta_block_data);
-  if (sst->meta_entries.empty()) {
-    throw std::runtime_error("No metadata entries found in SST file");
-  }
-  sst->first_key = sst->meta_entries.front().first_key;
-  sst->last_key = sst->meta_entries.back().last_key;
-  // 3. 读取并解析布隆过滤器
-  if (sst->bloom_offset != 0) {
-    if (sst->bloom_offset + sizeof(uint32_t) > sst->file.size()) {
-      throw std::runtime_error("Bloom filter offset out of range");
-    }
-    uint32_t bloom_size =
-        static_cast<uint32_t>(sst->file.size() - sst->bloom_offset - sizeof(uint32_t) * 2 - sizeof(uint64_t) * 2);
-    auto bloom_data = sst->file.read_to_slice(sst->bloom_offset, bloom_size);
-    if (bloom_data.size() != bloom_size) {
-      throw std::runtime_error("Failed to read Bloom filter from SST file");
-    }
-    auto bloom = BloomFilter::decode(bloom_data);
+  // 0. 读取最大和最小的事务id
+  auto max_tranc_id = sst->file.read_to_slice(file_size - sizeof(uint64_t), sizeof(uint64_t));
+  memcpy(&sst->max_tranc_id_, max_tranc_id.data(), sizeof(uint64_t));
+
+  auto min_tranc_id = sst->file.read_to_slice(file_size - sizeof(uint64_t) * 2, sizeof(uint64_t));
+  memcpy(&sst->min_tranc_id_, min_tranc_id.data(), sizeof(uint64_t));
+
+  // 1. 读取元数据块的偏移量, 最后8字节: 2个 uint32_t,
+  // 分别是 meta 和 bloom 的 offset
+
+  auto bloom_offset_bytes =
+      sst->file.read_to_slice(file_size - sizeof(uint64_t) * 2 - sizeof(uint32_t), sizeof(uint32_t));
+  memcpy(&sst->bloom_offset, bloom_offset_bytes.data(), sizeof(uint32_t));
+
+  auto meta_offset_bytes =
+      sst->file.read_to_slice(file_size - sizeof(uint64_t) * 2 - sizeof(uint32_t) * 2, sizeof(uint32_t));
+  memcpy(&sst->meta_block_offset, meta_offset_bytes.data(), sizeof(uint32_t));
+
+  // 2. 读取 bloom filter
+  if (sst->bloom_offset + 2 * sizeof(uint32_t) + 2 * sizeof(uint64_t) < file_size) {
+    // 布隆过滤器偏移量 + 2*uint32_t 的大小小于文件大小
+    // 表示存在布隆过滤器
+    uint32_t bloom_size = file_size - sizeof(uint64_t) * 2 - sst->bloom_offset - sizeof(uint32_t) * 2;
+    auto bloom_bytes = sst->file.read_to_slice(sst->bloom_offset, bloom_size);
+
+    auto bloom = BloomFilter::decode(bloom_bytes);
     sst->bloom_filter = std::make_shared<BloomFilter>(std::move(bloom));
-  } else {
-    sst->bloom_filter = nullptr;
   }
+
+  // 3. 读取并解码元数据块
+  uint32_t meta_size = sst->bloom_offset - sst->meta_block_offset;
+  auto meta_bytes = sst->file.read_to_slice(sst->meta_block_offset, meta_size);
+  sst->meta_entries = BlockMeta::decode_meta_from_slice(meta_bytes);
+
+  // 4. 设置首尾key
+  if (!sst->meta_entries.empty()) {
+    sst->first_key = sst->meta_entries.front().first_key;
+    sst->last_key = sst->meta_entries.back().last_key;
+  }
+
   return sst;
 }
 
@@ -76,83 +75,85 @@ void SST::del_sst() {
   file.del_file();
 }
 
-std::shared_ptr<SST> SST::create_sst_with_meta_only(size_t sst_id, size_t file_size, const std::string& first_key,
-                                                    const std::string& last_key,
-                                                    std::shared_ptr<BlockCache> block_cache) {
-  auto sst = std::make_shared<SST>();
-  sst->file.set_size(file_size);
-  sst->sst_id = sst_id;
-  sst->first_key = first_key;
-  sst->last_key = last_key;
-  sst->meta_block_offset = 0;
-  sst->block_cache = block_cache;
-
-  return sst;
-}
-
 std::shared_ptr<Block> SST::read_block(size_t block_idx) {
   if (block_idx >= meta_entries.size()) {
     throw std::out_of_range("Block index out of range");
   }
-  size_t offset = meta_entries[block_idx].offset;
-  size_t next_offset = (block_idx + 1 < meta_entries.size()) ? meta_entries[block_idx + 1].offset : meta_block_offset;
-  if (next_offset > file.size() || next_offset < offset) {
-    throw std::runtime_error("Invalid block offsets in SST file");
+
+  // 先从缓存中查找
+  if (block_cache != nullptr) {
+    auto cache_ptr = block_cache->get(this->sst_id, block_idx);
+    if (cache_ptr != nullptr) {
+      return cache_ptr;
+    }
+  } else {
+    throw std::runtime_error("Block cache not set");
   }
-  size_t block_size = next_offset - offset;
-  auto block_data = file.read_to_slice(offset, block_size);
-  if (block_data.size() != block_size) {
-    throw std::runtime_error("Failed to read block data from SST file");
+
+  const auto& meta = meta_entries[block_idx];
+  size_t block_size;
+
+  // 计算block大小
+  if (block_idx == meta_entries.size() - 1) {
+    block_size = meta_block_offset - meta.offset;
+  } else {
+    block_size = meta_entries[block_idx + 1].offset - meta.offset;
   }
-  auto block = Block::decode(block_data, false);
-  if (block != nullptr) {
-    return block;
+
+  // 读取block数据
+  auto block_data = file.read_to_slice(meta.offset, block_size);
+  auto block_res = Block::decode(block_data, true);
+
+  // 更新缓存
+  if (block_cache != nullptr) {
+    block_cache->put(this->sst_id, block_idx, block_res);
+  } else {
+    throw std::runtime_error("Block cache not set");
   }
-  return nullptr;
+  return block_res;
 }
 
 size_t SST::find_block_idx(const std::string& key) {
   // 先在布隆过滤器判断key是否存在
-  // ? 给定一个 `key`, 返回其所属的 `block` 的索引
-  // ? 如果没有找到包含该 `key` 的 Block，返回-1
   if (bloom_filter != nullptr && !bloom_filter->possibly_contains(key)) {
-    return -1;  // 布隆过滤器判断key不存在
+    return -1;
   }
+
+  // 二分查找
   size_t left = 0;
   size_t right = meta_entries.size();
+
   while (left < right) {
-    size_t mid = left + (right - left) / 2;
-    if (meta_entries[mid].first_key <= key && key <= meta_entries[mid].last_key) {
-      return mid;  // 找到包含key的block
-    } else if (meta_entries[mid].first_key > key) {
+    size_t mid = (left + right) / 2;
+    const auto& meta = meta_entries[mid];
+
+    if (key < meta.first_key) {
       right = mid;
-    } else {
+    } else if (key > meta.last_key) {
       left = mid + 1;
+    } else {
+      return mid;
     }
   }
-  return -1;  // 没有找到包含key的block
+
+  if (left >= meta_entries.size()) {
+    // 如果没有找到完全匹配的块，返回-1
+    return -1;
+  }
+  return left;
 }
 
 SstIterator SST::get(const std::string& key, uint64_t tranc_id) {
-  // TODO: Lab 3.6 根据查询`key`返回一个迭代器
-  // ? 如果`key`不存在, 返回一个无效的迭代器即可
-  size_t block_idx = find_block_idx(key);
-  if (block_idx == (size_t)-1) {
-    return end();
+  if (key < first_key || key > last_key) {
+    return this->end();
   }
-  auto block = read_block(block_idx);
-  if (block == nullptr) {
-    return end();
+
+  // 在布隆过滤器判断key是否存在
+  if (bloom_filter != nullptr && !bloom_filter->possibly_contains(key)) {
+    return this->end();
   }
-  auto idx_opt = block->get_idx_binary(key, tranc_id);
-  if (!idx_opt.has_value()) {
-    return end();
-  }
-  auto block_it = std::make_shared<BlockIterator>(block, *idx_opt, tranc_id);
-  SstIterator it(shared_from_this(), key, tranc_id);
-  it.set_block_idx(block_idx);
-  it.set_block_it(block_it);
-  return it;
+
+  return SstIterator(shared_from_this(), key, tranc_id);
 }
 
 size_t SST::num_blocks() const {
@@ -176,22 +177,14 @@ size_t SST::get_sst_id() const {
 }
 
 SstIterator SST::begin(uint64_t tranc_id) {
-  if (meta_entries.empty()) {
-    return end();
-  }
-  auto block = read_block(0);
-  if (block == nullptr) {
-    return end();
-  }
-  auto block_it = std::make_shared<BlockIterator>(block, 0, tranc_id);
-  SstIterator it(shared_from_this(), first_key, tranc_id);
-  it.set_block_idx(0);
-  it.set_block_it(block_it);
-  return it;
+  return SstIterator(shared_from_this(), tranc_id);
 }
 
 SstIterator SST::end() {
-  return SstIterator(nullptr, "", 0);
+  SstIterator res(shared_from_this(), 0);
+  res.m_block_idx = meta_entries.size();
+  res.m_block_it = nullptr;
+  return res;
 }
 
 std::pair<uint64_t, uint64_t> SST::get_tranc_id_range() const {
@@ -215,31 +208,31 @@ SSTBuilder::SSTBuilder(size_t block_size, bool has_bloom) : block(block_size) {
 }
 
 void SSTBuilder::add(const std::string& key, const std::string& value, uint64_t tranc_id) {
-  // ? 注意更新 `first_key` 和 `last_key`
-  // ? 注意更新 `min_tranc_id_` 和 `max_tranc_id_
+  // 记录第一个key
   if (first_key.empty()) {
     first_key = key;
   }
-  if (bloom_filter) {
+
+  // 在 布隆过滤器 中添加key
+  if (bloom_filter != nullptr) {
     bloom_filter->add(key);
   }
-  if (tranc_id < min_tranc_id_) {
-    min_tranc_id_ = tranc_id;
-  }
-  if (tranc_id > max_tranc_id_) {
-    max_tranc_id_ = tranc_id;
-  }
-  bool force_write = false;
-  if (key == last_key) {
-    force_write = true;
-  }
+
+  // 记录 事务id 范围
+  max_tranc_id_ = std::max(max_tranc_id_, tranc_id);
+  min_tranc_id_ = std::min(min_tranc_id_, tranc_id);
+
+  bool force_write = key == last_key;
+  // 连续出现相同的 key 必须位于 同一个 block 中
 
   if (block.add_entry(key, value, tranc_id, force_write)) {
     // block 满足容量限制, 插入成功
     last_key = key;
     return;
   }
+
   finish_block();  // 将当前 block 写入
+
   block.add_entry(key, value, tranc_id, false);
   first_key = key;
   last_key = key;  // 更新最后一个key
@@ -250,24 +243,23 @@ size_t SSTBuilder::estimated_size() const {
 }
 
 void SSTBuilder::finish_block() {
-  // ? 当 add
-  auto old_block = block.encode();
-  size_t offset = data.size();
-  data.insert(data.end(), old_block.begin(), old_block.end());
-  BlockMeta meta;
-  meta.offset = offset;
-  meta.first_key = block.get_first_key();
-  meta.last_key = last_key;
-  meta_entries.push_back(meta);
-  block = Block(block_size);  // 创建一个新的 block
+  auto old_block = std::move(this->block);
+  auto encoded_block = old_block.encode();
+
+  meta_entries.emplace_back(data.size(), first_key, last_key);
+
+  // 预分配空间并添加数据
+  data.reserve(data.size() + encoded_block.size());
+  data.insert(data.end(), encoded_block.begin(), encoded_block.end());
 }
 
 std::shared_ptr<SST> SSTBuilder::build(size_t sst_id, const std::string& path,
                                        std::shared_ptr<BlockCache> block_cache) {
-  // ? 将剩余的 block 写入 data
+  // 完成最后一个block
   if (!block.is_empty()) {
     finish_block();
   }
+
   // 如果没有数据，抛出异常
   if (meta_entries.empty()) {
     throw std::runtime_error("Cannot build empty SST");
@@ -296,9 +288,12 @@ std::shared_ptr<SST> SSTBuilder::build(size_t sst_id, const std::string& path,
 
   auto extra_len = sizeof(uint32_t) * 2 + sizeof(uint64_t) * 2;
   file_content.resize(file_content.size() + extra_len);
+  // sizeof(uint32_t) * 2  表示: 元数据块的偏移量, 布隆过滤器偏移量,
+  // sizeof(uint64_t) * 2  表示: 最小事务id,, 最大事务id
 
   // 4. 添加元数据块偏移量
   memcpy(file_content.data() + file_content.size() - extra_len, &meta_offset, sizeof(uint32_t));
+
   // 5. 添加布隆过滤器偏移量
   memcpy(file_content.data() + file_content.size() - extra_len + sizeof(uint32_t), &bloom_offset, sizeof(uint32_t));
 

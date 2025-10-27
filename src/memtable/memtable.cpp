@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include "../../include/config/config.h"
+#include "../../include/consts.h"
 #include "../../include/iterator/iterator.h"
 #include "../../include/skiplist/skiplist.h"
 #include "../../include/sst/sst.h"
@@ -137,8 +138,6 @@ std::vector<std::pair<std::string, std::optional<std::pair<std::string, uint64_t
     auto cur_res = cur_get_(key, tranc_id);
     if (cur_res.is_valid()) {
       // 值存在且不为空
-      // ! 此时value可能为空, 需要返回时置为 nullopt
-      // ! 这里允许value为空主要是为了与"没有找到"区分开来
       results.emplace_back(key, std::make_pair(cur_res.get_value(), cur_res.get_tranc_id()));
     } else {
       // 如果活跃表中未找到，先占位
@@ -149,11 +148,6 @@ std::vector<std::pair<std::string, std::optional<std::pair<std::string, uint64_t
   // 2. 如果某些键在活跃表中未找到，还需要查找冻结表
   if (!std::any_of(results.begin(), results.end(), [](const auto& result) { return !result.second.has_value(); })) {
     // ! 最后, 需要把 value 为空的键值对标记为 nullopt
-    for (auto& [key, value] : results) {
-      if (!value.has_value()) {
-        value = std::nullopt;
-      }
-    }
     return results;
   }
 
@@ -170,13 +164,6 @@ std::vector<std::pair<std::string, std::optional<std::pair<std::string, uint64_t
       results[idx] = std::make_pair(key, std::make_pair(frozen_result.get_value(), frozen_result.get_tranc_id()));
     } else {
       results[idx] = std::make_pair(key, std::nullopt);
-    }
-  }
-
-  // 最后, 需要把 value 为空的键值对标记为 nullopt
-  for (auto& [key, value] : results) {
-    if (!value.has_value()) {
-      value = std::nullopt;
     }
   }
 
@@ -229,6 +216,7 @@ void MemTable::clear() {
 
 // 将最老的 memtable 写入 SST, 并返回控制类
 std::shared_ptr<SST> MemTable::flush_last(SSTBuilder& builder, std::string& sst_path, size_t sst_id,
+                                          std::vector<uint64_t>& flushed_tranc_ids,
                                           std::shared_ptr<BlockCache> block_cache) {
   spdlog::debug("MemTable--flush_last(): Starting to flush memtable to SST{}", sst_id);
 
@@ -242,6 +230,7 @@ std::shared_ptr<SST> MemTable::flush_last(SSTBuilder& builder, std::string& sst_
     // 如果当前表为空，直接返回nullptr
     if (current_table->get_size() == 0) {
       spdlog::debug("MemTable--flush_last(): Current table is empty, returning null");
+
       return nullptr;
     }
     // 将当前表加入到frozen_tables头部
@@ -258,6 +247,9 @@ std::shared_ptr<SST> MemTable::flush_last(SSTBuilder& builder, std::string& sst_
 
   std::vector<std::tuple<std::string, std::string, uint64_t>> flush_data = table->flush();
   for (auto& [k, v, t] : flush_data) {
+    if (k == "" && v == "") {
+      flushed_tranc_ids.push_back(t);
+    }
     max_tranc_id = std::max(t, max_tranc_id);
     min_tranc_id = std::min(t, min_tranc_id);
     builder.add(k, v, t);
@@ -278,7 +270,9 @@ void MemTable::frozen_cur_table_() {
 }
 
 void MemTable::frozen_cur_table() {
-  spdlog::trace("MemTable--frozen_cur_table(): Acquiring locks and freezing current table");
+  spdlog::trace(
+      "MemTable--frozen_cur_table(): Acquiring locks and freezing "
+      "current table");
 
   std::unique_lock<std::shared_mutex> lock1(cur_mtx);
   std::unique_lock<std::shared_mutex> lock2(frozen_mtx);
@@ -301,6 +295,7 @@ size_t MemTable::get_total_size() {
   return get_frozen_size() + get_cur_size();
 }
 
+// TODO: 需要进一步判断这里的 HeapIterator 能否跳过删除元素
 HeapIterator MemTable::begin(uint64_t tranc_id) {
   std::shared_lock<std::shared_mutex> slock1(cur_mtx);
   std::shared_lock<std::shared_mutex> slock2(frozen_mtx);
@@ -329,6 +324,8 @@ HeapIterator MemTable::begin(uint64_t tranc_id) {
 }
 
 HeapIterator MemTable::end() {
+  std::shared_lock<std::shared_mutex> slock1(cur_mtx);
+  std::shared_lock<std::shared_mutex> slock2(frozen_mtx);
   return HeapIterator{};
 }
 
