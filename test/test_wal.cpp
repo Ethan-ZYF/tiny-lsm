@@ -1,45 +1,42 @@
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+#include <filesystem>
 #include "../include/logger/logger.h"
 #include "../include/wal/record.h"
 #include "../include/wal/wal.h"
-#include <filesystem>
-#include <gmock/gmock.h>
-#include <gtest/gtest.h>
 
 using namespace testing;
 using namespace ::tiny_lsm;
 
 class MockWAL : public WAL {
-public:
-  MockWAL(const std::string &log_path, size_t buffer_size,
-          uint64_t max_finished_tranc_id)
-      : WAL(log_path, buffer_size, max_finished_tranc_id, 1, 100) {}
+ public:
+  MockWAL(const std::string& log_path, size_t buffer_size, uint64_t checkpoint_tranc_id)
+      : WAL(log_path, buffer_size, checkpoint_tranc_id, 1, 100) {}
 
   MOCK_METHOD(void, cleaner, ());
   MOCK_METHOD(void, cleanWALFile, ());
   MOCK_METHOD(void, reset_file, ());
 
-  FileObj *get_log_file() { return &log_file_; }
+  FileObj* get_log_file() { return &log_file_; }
 
-  std::vector<Record> &get_log_buffer() { return log_buffer_; }
+  std::vector<Record>& get_log_buffer() { return log_buffer_; }
 
   size_t get_file_size_limit() { return file_size_limit_; }
 
-  void set_max_finished_tranc_id(uint64_t max_finished_tranc_id) {
-    max_finished_tranc_id_ = max_finished_tranc_id;
-  }
+  void set_checkpoint_tranc_id(uint64_t checkpoint_tranc_id) { checkpoint_tranc_id_ = checkpoint_tranc_id; }
 
-  uint64_t get_max_finished_tranc_id() { return max_finished_tranc_id_; }
+  uint64_t get_checkpoint_tranc_id() { return checkpoint_tranc_id_; }
 };
 
 class WALTest : public ::testing::Test {
-protected:
+ protected:
   void SetUp() override {
     // 创建测试目录
     if (!std::filesystem::exists(test_dir)) {
       std::filesystem::create_directory(test_dir);
     } else {
       // 清空测试目录
-      for (const auto &entry : std::filesystem::directory_iterator(test_dir)) {
+      for (const auto& entry : std::filesystem::directory_iterator(test_dir)) {
         std::filesystem::remove_all(entry.path());
       }
     }
@@ -152,12 +149,12 @@ TEST_F(WALTest, RecoverTest) {
   auto tranc_records = WAL::recover(test_dir, 100);
   // 校验 Record
   uint64_t tranc_id = 0;
-  for (auto &[tranc_id, records] : tranc_records) {
+  for (auto& [tranc_id, records] : tranc_records) {
     EXPECT_EQ(records, expected[tranc_id]);
   }
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   init_spdlog_file();
   return RUN_ALL_TESTS();

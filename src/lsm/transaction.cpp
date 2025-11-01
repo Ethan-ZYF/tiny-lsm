@@ -450,7 +450,15 @@ std::string TranManager::get_tranc_id_file_path() {
 std::map<uint64_t, std::vector<Record>> TranManager::check_recover() {
   spdlog::info("TranManager--check_recover(): Starting recovery from WAL");
 
-  std::map<uint64_t, std::vector<Record>> wal_records = WAL::recover(data_dir_, *flushedTrancIds_.begin());
+  // Handle the case where flushedTrancIds_ might be empty
+  uint64_t checkpoint_tranc_id = 0;
+  if (!flushedTrancIds_.empty()) {
+    checkpoint_tranc_id = *flushedTrancIds_.begin();
+  } else {
+    spdlog::warn("TranManager--check_recover(): flushedTrancIds_ is empty, using checkpoint_tranc_id=0");
+  }
+
+  std::map<uint64_t, std::vector<Record>> wal_records = WAL::recover(data_dir_, checkpoint_tranc_id);
 
   spdlog::info("TranManager--check_recover(): Recovered {} transactions", wal_records.size());
 

@@ -799,21 +799,43 @@ LSM::LSM(std::string path)
   tran_manager_->set_engine(engine);
   engine->set_tran_manager(tran_manager_);
   auto check_recover_res = tran_manager_->check_recover();
+  uint64_t max_recovered_tranc_id = 0;
   for (auto& [tranc_id, records] : check_recover_res) {
     if (tran_manager_->get_flushed_tranc_ids().count(tranc_id)) {
       continue;
     }
+    bool has_commit = false;
     for (auto& record : records) {
       if (record.getOperationType() == OperationType::PUT) {
         engine->put(record.getKey(), record.getValue(), tranc_id);
       } else if (record.getOperationType() == OperationType::DELETE) {
         engine->remove(record.getKey(), tranc_id);
+      } else if (record.getOperationType() == OperationType::COMMIT) {
+        has_commit = true;
       }
     }
-    spdlog::debug(
-        "LSMEngine--"
-        "Recover: Recovered transaction with tranc_id={}",
-        tranc_id);
+    // If this transaction has a COMMIT record, mark it as flushed
+    if (has_commit) {
+      tran_manager_->add_flushed_tranc_id(tranc_id);
+      max_recovered_tranc_id = std::max(max_recovered_tranc_id, tranc_id);
+      spdlog::debug(
+          "LSMEngine--"
+          "Recover: Recovered and committed transaction with tranc_id={}",
+          tranc_id);
+    } else {
+      spdlog::debug(
+          "LSMEngine--"
+          "Recover: Recovered but uncommitted transaction with tranc_id={}",
+          tranc_id);
+    }
+  }
+  // Update the next transaction ID to be greater than any recovered transaction
+  if (max_recovered_tranc_id > 0) {
+    // Set next transaction ID to be one more than the max recovered
+    auto current_next_id = tran_manager_->getNextTransactionId();
+    while (current_next_id <= max_recovered_tranc_id) {
+      current_next_id = tran_manager_->getNextTransactionId();
+    }
   }
   tran_manager_->init_new_wal();
 }

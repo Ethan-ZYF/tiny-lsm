@@ -67,9 +67,9 @@ PYBIND11_MODULE(lsm_pybind, m) {
   py::class_<tiny_lsm::LSM>(m, "LSM")
       .def(py::init<const std::string &>())
       // 基础操作
-      .def("put", &tiny_lsm::LSM::put, py::arg("key"), py::arg("value"), py::arg("tranc_off"),
+      .def("put", &tiny_lsm::LSM::put, py::arg("key"), py::arg("value"),
            "Insert a key-value pair (bytes type)")
-      .def("get", &tiny_lsm::LSM::get, py::arg("key"), py::arg("tranc_off"),
+      .def("get", &tiny_lsm::LSM::get, py::arg("key"),
            "Get value by key, returns None if not found")
       .def("remove", &tiny_lsm::LSM::remove, py::arg("key"), "Delete a key")
       // 批量操作
@@ -78,7 +78,7 @@ PYBIND11_MODULE(lsm_pybind, m) {
       .def("remove_batch", &tiny_lsm::LSM::remove_batch, py::arg("keys"),
            "Batch delete keys")
       // 迭代器
-      .def("begin", &tiny_lsm::LSM::begin, py::arg("tranc_id"),
+      .def("begin", &tiny_lsm::LSM::begin,
            "Start an iterator with transaction ID")
       .def("end", &tiny_lsm::LSM::end, "Get end iterator")
       // 事务

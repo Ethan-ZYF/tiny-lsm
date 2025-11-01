@@ -1,0 +1,330 @@
+\chapter{Readme }
+\hypertarget{md__readme}{}\label{md__readme}\index{Readme@{Readme}}
+   ~\newline
+
+
+{\ttfamily Toni-\/\+LSM} is a educational project to implement a simple kv database from scratch, using lsm-\/tree as the storage engine. The project manager uses \href{https://xmake.io/}{\texttt{xmake}}. The project is inspired by \href{https://github.com/skyzh/mini-lsm}{\texttt{mini-\/lsm}}, \href{https://github.com/talent-plan/tinykv}{\texttt{tinykv}} and \href{https://github.com/google/leveldb}{\texttt{leveldb}}. The project is partly compatible with the \href{https://redis.io/docs/latest/develop/reference/protocol-spec/}{\texttt{Redis Resp protocol}}, so it can be used as a redis backend and relpace {\ttfamily redis-\/server}(Just for fun 🎮).
+
+The developing posts can be found in my \href{https://tonixwd.github.io/categories/\%E9\%A1\%B9\%E7\%9B\%AE/}{\texttt{blog}} or \href{https://www.zhihu.com/column/c_1867534978344161280}{\texttt{zhihu}}. The is also a recorded video \href{https://avo6166ew2u.feishu.cn/docx/LXmVdezdsoTBRaxC97WcHwGunOc}{\texttt{Course}}.
+
+You can also join the QQ group 💬 for discussion\+:
+
+\hypertarget{md__readme_autotoc_md0}{}\doxysubsection{\texorpdfstring{📚 New\+: Lab Course Released!}{📚 New\+: Lab Course Released!}}\label{md__readme_autotoc_md0}
+We now offer a complete hands-\/on {\bfseries{step-\/by-\/step Lab course}} designed for learners interested in building LSM-\/based storage engines from scratch.
+
+👉 \href{https://tonixwd.github.io/toni-lsm/book/}{\texttt{{\bfseries{Toni-\/\+LSM Lab Course}}}}\hypertarget{md__readme_autotoc_md1}{}\doxysubsection{\texorpdfstring{📦 Build Configuration}{📦 Build Configuration}}\label{md__readme_autotoc_md1}
+The project uses xmake as the build system. Below is the xmake configuration for building the project and running tests\+:
+
+
+\begin{DoxyEnumerate}
+\item Compile the project 
+\begin{DoxyCode}{0}
+\DoxyCodeLine{xmake}
+
+\end{DoxyCode}
+
+\item Run the example program or test 
+\begin{DoxyCode}{0}
+\DoxyCodeLine{xmake\ run\ example}
+\DoxyCodeLine{xmake\ run\ test\_lsm}
+
+\end{DoxyCode}
+
+\item Install the shared library 
+\begin{DoxyCode}{0}
+\DoxyCodeLine{xmake\ install\ -\/-\/root\ lsm\_shared}
+
+\end{DoxyCode}
+
+\end{DoxyEnumerate}\hypertarget{md__readme_autotoc_md2}{}\doxysection{\texorpdfstring{🛠️ Usage}{🛠️ Usage}}\label{md__readme_autotoc_md2}
+\hypertarget{md__readme_autotoc_md3}{}\doxysubsection{\texorpdfstring{Use as a library}{Use as a library}}\label{md__readme_autotoc_md3}
+Here is a simple example demonstrating how to use the LSM Tree for basic key-\/value operations\+:
+
+
+\begin{DoxyCode}{0}
+\DoxyCodeLine{\textcolor{preprocessor}{\#include\ "{}../include/lsm/engine.h"{}}}
+\DoxyCodeLine{\textcolor{preprocessor}{\#include\ "{}../include/lsm/level\_iterator.h"{}}}
+\DoxyCodeLine{\textcolor{preprocessor}{\#include\ <iostream>}}
+\DoxyCodeLine{\textcolor{preprocessor}{\#include\ <string>}}
+\DoxyCodeLine{}
+\DoxyCodeLine{\textcolor{keyword}{using\ namespace\ }::tiny\_lsm;}
+\DoxyCodeLine{}
+\DoxyCodeLine{\textcolor{keywordtype}{int}\ main()\ \{}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ create\ lsm\ instance,\ data\_dir\ is\ the\ directory\ to\ store\ data}}
+\DoxyCodeLine{\ \ LSM\ lsm(\textcolor{stringliteral}{"{}example\_data"{}});}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ put\ data}}
+\DoxyCodeLine{\ \ lsm.put(\textcolor{stringliteral}{"{}key1"{}},\ \textcolor{stringliteral}{"{}value1"{}});}
+\DoxyCodeLine{\ \ lsm.put(\textcolor{stringliteral}{"{}key2"{}},\ \textcolor{stringliteral}{"{}value2"{}});}
+\DoxyCodeLine{\ \ lsm.put(\textcolor{stringliteral}{"{}key3"{}},\ \textcolor{stringliteral}{"{}value3"{}});}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ Query\ data}}
+\DoxyCodeLine{\ \ \textcolor{keyword}{auto}\ value1\ =\ lsm.get(\textcolor{stringliteral}{"{}key1"{}});}
+\DoxyCodeLine{\ \ \textcolor{keywordflow}{if}\ (value1.has\_value())\ \{}
+\DoxyCodeLine{\ \ \ \ std::cout\ <<\ \textcolor{stringliteral}{"{}key1:\ "{}}\ <<\ value1.value()\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \}\ \textcolor{keywordflow}{else}\ \{}
+\DoxyCodeLine{\ \ \ \ std::cout\ <<\ \textcolor{stringliteral}{"{}key1\ not\ found"{}}\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \}}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ Update\ data}}
+\DoxyCodeLine{\ \ lsm.put(\textcolor{stringliteral}{"{}key1"{}},\ \textcolor{stringliteral}{"{}new\_value1"{}});}
+\DoxyCodeLine{\ \ \textcolor{keyword}{auto}\ new\_value1\ =\ lsm.get(\textcolor{stringliteral}{"{}key1"{}});}
+\DoxyCodeLine{\ \ \textcolor{keywordflow}{if}\ (new\_value1.has\_value())\ \{}
+\DoxyCodeLine{\ \ \ \ std::cout\ <<\ \textcolor{stringliteral}{"{}key1:\ "{}}\ <<\ new\_value1.value()\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \}\ \textcolor{keywordflow}{else}\ \{}
+\DoxyCodeLine{\ \ \ \ std::cout\ <<\ \textcolor{stringliteral}{"{}key1\ not\ found"{}}\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \}}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ delete\ data}}
+\DoxyCodeLine{\ \ lsm.remove(\textcolor{stringliteral}{"{}key2"{}});}
+\DoxyCodeLine{\ \ \textcolor{keyword}{auto}\ value2\ =\ lsm.get(\textcolor{stringliteral}{"{}key2"{}});}
+\DoxyCodeLine{\ \ \textcolor{keywordflow}{if}\ (value2.has\_value())\ \{}
+\DoxyCodeLine{\ \ \ \ std::cout\ <<\ \textcolor{stringliteral}{"{}key2:\ "{}}\ <<\ value2.value()\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \}\ \textcolor{keywordflow}{else}\ \{}
+\DoxyCodeLine{\ \ \ \ std::cout\ <<\ \textcolor{stringliteral}{"{}key2\ not\ found"{}}\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \}}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ iterator}}
+\DoxyCodeLine{\ \ std::cout\ <<\ \textcolor{stringliteral}{"{}All\ key-\/value\ pairs:"{}}\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ begin(id):\ id\ means\ transaction\ id,\ 0\ means\ disable\ mvcc}}
+\DoxyCodeLine{\ \ \textcolor{keywordflow}{for}\ (\textcolor{keyword}{auto}\ it\ =\ lsm.begin(0);\ it\ !=\ lsm.end();\ ++it)\ \{}
+\DoxyCodeLine{\ \ \ \ std::cout\ <<\ it-\/>first\ <<\ \textcolor{stringliteral}{"{}:\ "{}}\ <<\ it-\/>second\ <<\ std::endl;}
+\DoxyCodeLine{\ \ \}}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{comment}{//\ transaction}}
+\DoxyCodeLine{\ \ \textcolor{keyword}{auto}\ tranc\_hanlder\ =\ lsm.begin\_tran(IsolationLevel::REPEATABLE\_READ);}
+\DoxyCodeLine{\ \ tranc\_hanlder-\/>put(\textcolor{stringliteral}{"{}xxx"{}},\ \textcolor{stringliteral}{"{}yyy"{}});}
+\DoxyCodeLine{\ \ tranc\_hanlder-\/>put(\textcolor{stringliteral}{"{}yyy"{}},\ \textcolor{stringliteral}{"{}xxx"{}});}
+\DoxyCodeLine{\ \ tranc\_hanlder-\/>commit();}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{keyword}{auto}\ res\ =\ lsm.get(\textcolor{stringliteral}{"{}xxx"{}});}
+\DoxyCodeLine{\ \ std::cout\ <<\ \textcolor{stringliteral}{"{}xxx:\ "{}}\ <<\ res.value()\ <<\ std::endl;}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ lsm.clear();}
+\DoxyCodeLine{}
+\DoxyCodeLine{\ \ \textcolor{keywordflow}{return}\ 0;}
+\DoxyCodeLine{\}}
+
+\end{DoxyCode}
+\hypertarget{md__readme_autotoc_md4}{}\doxysubsection{\texorpdfstring{Use to replace redis-\/server}{Use to replace redis-\/server}}\label{md__readme_autotoc_md4}
+⚠️ Now the project only partly compatible with the Redis Resp protocol, you can check {\ttfamily TODO} for the supported Redis commands. 
+\begin{DoxyCode}{0}
+\DoxyCodeLine{xmake\ run\ server}
+
+\end{DoxyCode}
+ Then you can use redis-\/cli to connect to the server\+:
+
+
+
+{\bfseries{The project is under development, and the current version is not stable.}}\hypertarget{md__readme_autotoc_md5}{}\doxysection{\texorpdfstring{📈 Benchmark}{📈 Benchmark}}\label{md__readme_autotoc_md5}
+We use the official tool {\ttfamily redis-\/benchmark} to test the performance of the wrapper redis server. The QPS of commonly used commands are relatively high, considering its IO between memroy and disk. \begin{quote}
+🔍 The testing environment is\+: Win11 WSL Ubuntu 22.\+04, 32GB 6000 RAM, Intel 12600K. \end{quote}
+
+
+
+\begin{DoxyCode}{0}
+\DoxyCodeLine{(base)\ ➜\ \ \string~\ redis-\/benchmark\ -\/h\ 127.0.0.1\ -\/p\ 6379\ -\/c\ 100\ -\/n\ 100000\ -\/q\ -\/t\ SET,GET,INCR,SADD,HSET,ZADD}
+\DoxyCodeLine{WARNING:\ Could\ not\ fetch\ server\ CONFIG}
+\DoxyCodeLine{SET:\ 142653.36\ requests\ per\ second,\ p50=0.527\ msec}
+\DoxyCodeLine{GET:\ 134589.50\ requests\ per\ second,\ p50=0.503\ msec}
+\DoxyCodeLine{INCR:\ 132802.12\ requests\ per\ second,\ p50=0.503\ msec}
+\DoxyCodeLine{SADD:\ 131233.59\ requests\ per\ second,\ p50=0.519\ msec}
+\DoxyCodeLine{HSET:\ 123456.79\ requests\ per\ second,\ p50=0.583\ msec}
+\DoxyCodeLine{ZADD:\ 126422.25\ requests\ per\ second,\ p50=0.615\ msec}
+
+\end{DoxyCode}
+ \begin{quote}
+🔍 Besides, the QPS of {\ttfamily lpush/rpush} is so slow that its design needs to be optimized. \end{quote}
+
+
+The performance of the wrapper redis server is not very good, but it is still fast enough for most use cases. Howerver, the redis server is built based on the LSM Tree KV engine, so it consists of some redundancy locks. If you use the LSM Tree KV engine directly, you can get much better performance. The reason why we use {\ttfamily redis-\/benchmark} to test the compatible redis api but not the actual KV engine API is that writing a sophisticated testing tool costs much time so we choose to use the existed {\ttfamily redis-\/benchmark}.\hypertarget{md__readme_autotoc_md6}{}\doxysection{\texorpdfstring{✅ Features \&\& TODO}{✅ Features \&\& TODO}}\label{md__readme_autotoc_md6}
+
+\begin{DoxyItemize}
+\item[\DoxyChecked] Skip\+List
+\begin{DoxyItemize}
+\item[\DoxyChecked] get/put/remove
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] iterator
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Range Query
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Mem\+Table
+\begin{DoxyItemize}
+\item[\DoxyChecked] Iterator
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Range Query
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] flush to sst
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] SST
+\begin{DoxyItemize}
+\item[\DoxyChecked] Encode/\+Decode
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Iterator
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Query
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Range Query
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Compact
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Wal
+\begin{DoxyItemize}
+\item[\DoxyChecked] Sync Wal
+\item[\DoxyUnchecked] Async Wal
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Recover
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Transaction
+\begin{DoxyItemize}
+\item[\DoxyChecked] MVCC
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Isolation Level
+\begin{DoxyItemize}
+\item[\DoxyChecked] Read Uncommitted
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Read Committed
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Repeatable Read (Default)
+\item[\DoxyUnchecked] Serializable
+\end{DoxyItemize}
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Config
+\begin{DoxyItemize}
+\item[\DoxyChecked] Toml Config
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Redis
+\begin{DoxyItemize}
+\item[\DoxyChecked] Fundamental KV Operations
+\begin{DoxyItemize}
+\item[\DoxyChecked] set/get
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] ttl/expire
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Hash Operations
+\begin{DoxyItemize}
+\item[\DoxyChecked] hset/hget/hdel
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] hkeys
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] List Operations
+\begin{DoxyItemize}
+\item[\DoxyChecked] lpush/rpush/lpop/rpop
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] llen
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] lrange
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] ZSet
+\begin{DoxyItemize}
+\item[\DoxyChecked] ZADD/\+ZREM/\+ZINCRBY
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] ZCARD
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] ZRANGE
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] ZSCORE
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] ZRANK
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] Set
+\begin{DoxyItemize}
+\item[\DoxyChecked] SADD/\+SREM
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] SMEMBERS/\+SISMEMBER
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] SCARD
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] IO Operations
+\begin{DoxyItemize}
+\item[\DoxyChecked] FLUSHALL
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] SAVE
+\end{DoxyItemize}
+\end{DoxyItemize}
+\begin{DoxyItemize}
+\item[\DoxyChecked] SDK
+\begin{DoxyItemize}
+\item[\DoxyChecked] Python
+\end{DoxyItemize}
+\end{DoxyItemize}
+\end{DoxyItemize}
+
+\begin{quote}
+🔍 Only commonly used redis commands are supported. The other implementations can refer to {\ttfamily src/redis\+\_\+wrapper/redis\+\_\+wrapper.\+cpp}. If you need more commands, please submit a pull request. \end{quote}
+\hypertarget{md__readme_autotoc_md7}{}\doxysubsection{\texorpdfstring{Redis Resp}{Redis Resp}}\label{md__readme_autotoc_md7}
+Currently, the project only supports a subset of the Redis Resp protocol. The supported commands are listed above. You can add more commands by following the existing implementations in {\ttfamily src/redis\+\_\+wrapper/redis\+\_\+wrapper.\+cpp}.\hypertarget{md__readme_autotoc_md8}{}\doxysubsection{\texorpdfstring{🧪 SDK Development}{🧪 SDK Development}}\label{md__readme_autotoc_md8}
+If you want to develop a new SDK for the project, please refer to the existing SDKs in {\ttfamily src/sdk/}. Curently, we only have a Python SDK. You can use build the python sdk as following\+: 
+\begin{DoxyCode}{0}
+\DoxyCodeLine{cd\ sdk}
+\DoxyCodeLine{./build\_python\_sdk.sh}
+
+\end{DoxyCode}
+ Then you can use the SDK in your Python code\+: 
+\begin{DoxyCode}{0}
+\DoxyCodeLine{\textcolor{keyword}{import}\ tonilsm}
+\DoxyCodeLine{}
+\DoxyCodeLine{db\ =\ tonilsm.LSM(\textcolor{stringliteral}{"{}test2\_db"{}})}
+\DoxyCodeLine{db.put(b\textcolor{stringliteral}{"{}tomxx"{}},\ b\textcolor{stringliteral}{"{}catxx"{}})}
+\DoxyCodeLine{db.get(\textcolor{stringliteral}{"{}tomxx"{}})}
+\DoxyCodeLine{}
+\DoxyCodeLine{t\ =\ db.begin\_tran()}
+\DoxyCodeLine{t.get(\textcolor{stringliteral}{'tomxx'})}
+\DoxyCodeLine{t.put(\textcolor{stringliteral}{'tomxx'},\textcolor{stringliteral}{'1'})}
+\DoxyCodeLine{t.get(\textcolor{stringliteral}{'tomxx'})}
+\DoxyCodeLine{t.commit()}
+\DoxyCodeLine{}
+\DoxyCodeLine{db.get(\textcolor{stringliteral}{"{}tomxx"{}})}
+
+\end{DoxyCode}
+ We welcome contributions for developing SDKs in other programming languages.\hypertarget{md__readme_autotoc_md9}{}\doxysection{\texorpdfstring{🤝 Contribute}{🤝 Contribute}}\label{md__readme_autotoc_md9}
+If you want to contribute to the project, please check the \href{https://github.com/ToniXWD/toni-lsm/issues}{\texttt{issues}}. Also, you can concat me by 📧 \href{mailto:xwdtoni@126.com}{\texttt{xwdtoni@126.\+com}}\hypertarget{md__readme_autotoc_md10}{}\doxysubsection{\texorpdfstring{Lab Construction}{Lab Construction}}\label{md__readme_autotoc_md10}
+I have a plan to make this project a step-\/to-\/step Lab like {\ttfamily CMU15445} or {\ttfamily MIT 6.\+824}. If you are interested in this project, please feel free to contact me by 📧 \href{mailto:xwdtoni@126.com}{\texttt{xwdtoni@126.\+com}}
+
+Besides, the branch {\ttfamily lab-\/dev} is a development branch for the lab construction.\hypertarget{md__readme_autotoc_md11}{}\doxysection{\texorpdfstring{📜 License}{📜 License}}\label{md__readme_autotoc_md11}
+This project is licensed under the MIT License. 

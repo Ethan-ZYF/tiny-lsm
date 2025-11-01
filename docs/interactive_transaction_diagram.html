@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Transaction Lifecycle - TinyLSM</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 2.5em;
+            font-weight: 300;
+        }
+        .header p {
+            margin: 10px 0 0 0;
+            opacity: 0.9;
+            font-size: 1.1em;
+        }
+        .controls {
+            padding: 20px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e9ecef;
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .control-group label {
+            font-weight: 600;
+            color: #495057;
+        }
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            font-size: 14px;
+        }
+        .btn-primary {
+            background: #007bff;
+            color: white;
+        }
+        .btn-primary:hover {
+            background: #0056b3;
+            transform: translateY(-1px);
+        }
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        .btn-secondary:hover {
+            background: #545b62;
+            transform: translateY(-1px);
+        }
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+        .btn-success:hover {
+            background: #1e7e34;
+            transform: translateY(-1px);
+        }
+        .diagram-container {
+            padding: 30px;
+            background: white;
+        }
+        .mermaid {
+            text-align: center;
+            min-height: 800px;
+            background: #ffffff;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: inset 0 2px 10px rgba(0,0,0,0.05);
+        }
+        .legend {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border-left: 4px solid #007bff;
+        }
+        .legend h3 {
+            margin-top: 0;
+            color: #2c3e50;
+            font-size: 1.2em;
+        }
+        .legend-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px;
+            background: white;
+            border-radius: 6px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+        .phase-explanation {
+            margin-top: 30px;
+            padding: 25px;
+            background: linear-gradient(135deg, #e3f2fd 0%, #bbdefb 100%);
+            border-radius: 10px;
+            border-left: 4px solid #2196f3;
+        }
+        .phase-explanation h3 {
+            margin-top: 0;
+            color: #1565c0;
+        }
+        .phase-steps {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .phase-step {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .phase-step h4 {
+            margin: 0 0 10px 0;
+            color: #1976d2;
+        }
+        .phase-step p {
+            margin: 0;
+            color: #424242;
+            font-size: 14px;
+        }
+        @media (max-width: 768px) {
+            .controls {
+                flex-direction: column;
+                align-items: center;
+            }
+            .header h1 {
+                font-size: 2em;
+            }
+            .diagram-container {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Interactive Transaction Lifecycle</h1>
+            <p>TinyLSM Database Engine - MVCC Transaction Management</p>
+        </div>
+
+        <div class="controls">
+            <div class="control-group">
+                <label>Diagram Style:</label>
+                <button class="btn btn-primary" onclick="setStyle('default')">Default</button>
+                <button class="btn btn-secondary" onclick="setStyle('dark')">Dark</button>
+                <button class="btn btn-success" onclick="setStyle('forest')">Forest</button>
+            </div>
+            <div class="control-group">
+                <label>Zoom:</label>
+                <button class="btn btn-primary" onclick="zoomIn()">Zoom In</button>
+                <button class="btn btn-secondary" onclick="zoomOut()">Zoom Out</button>
+                <button class="btn btn-success" onclick="resetZoom()">Reset</button>
+            </div>
+            <div class="control-group">
+                <label>Focus:</label>
+                <button class="btn btn-primary" onclick="highlightPhase('begin')">Begin</button>
+                <button class="btn btn-secondary" onclick="highlightPhase('operations')">Operations</button>
+                <button class="btn btn-success" onclick="highlightPhase('commit')">Commit</button>
+            </div>
+        </div>
+
+        <div class="diagram-container">
+            <div class="mermaid" id="transaction-diagram">
+sequenceDiagram
+    participant Client
+    participant Redis
+    participant TM as TransactionManager
+    participant TC as TransactionContext
+    participant Lock as LockManager
+    participant MVCC as MVCC Engine
+    participant WAL as WriteAheadLog
+    participant MemTable
+    participant SST
+
+    rect rgb(240, 248, 255)
+        Note over Client,SST: **TRANSACTION BEGIN PHASE**
+        Client->>Redis: BEGIN TRANSACTION
+        Redis->>TM: start_transaction(isolation_level)
+        TM->>TC: create_transaction_context()
+        TC->>MVCC: create_snapshot()
+        MVCC->>MVCC: assign_timestamp()
+        MVCC-->>TC: snapshot_id, timestamp
+        TC->>TC: initialize_transaction_state()
+        TC-->>TM: transaction_ready
+        TM-->>Redis: transaction_started(txn_id)
+        Redis-->>Client: TRANSACTION BEGUN (txn_id)
+    end
+
+    rect rgb(255, 250, 240)
+        Note over Client,SST: **TRANSACTION OPERATIONS PHASE**
+        Client->>Redis: PUT key1 value1
+        Redis->>TC: put(key1, value1)
+        TC->>Lock: acquire_lock(key1, WRITE)
+        Lock->>Lock: check_lock_compatibility()
+        Lock-->>TC: lock_granted
+        TC->>MVCC: check_visibility(key1, snapshot_id)
+        MVCC->>MVCC: apply_visibility_rules()
+        MVCC-->>TC: visible/can_write
+        TC->>WAL: log_operation(PUT, key1, value1)
+        WAL->>WAL: buffer_operation()
+        WAL-->>TC: operation_logged
+        TC->>MemTable: put(key1, value1, txn_id)
+        MemTable->>MemTable: insert_with_version()
+        MemTable-->>TC: operation_completed
+        TC-->>Redis: operation_success
+        Redis-->>Client: OK
+    end
+
+    rect rgb(240, 255, 240)
+        Note over Client,SST: **TRANSACTION COMMIT PHASE**
+        Client->>Redis: COMMIT
+        Redis->>TM: commit_transaction(txn_id)
+        TM->>TC: prepare_commit()
+        TC->>WAL: force_flush_log()
+        WAL->>WAL: sync_to_disk()
+        WAL-->>TC: log_persisted
+        TC->>Lock: release_all_locks()
+        Lock->>Lock: unlock_all_keys()
+        Lock-->>TC: all_locks_released
+        TC->>MVCC: commit_snapshot()
+        MVCC->>MVCC: make_changes_visible()
+        MVCC-->>TC: snapshot_committed
+        TC->>TC: cleanup_transaction_state()
+        TC-->>TM: transaction_committed
+        TM-->>Redis: commit_success
+        Redis-->>Client: TRANSACTION COMMITTED
+    end
+
+    rect rgb(255, 240, 240)
+        Note over Client,SST: **ERROR HANDLING & ROLLBACK**
+        Client->>Redis: ROLLBACK
+        Redis->>TM: rollback_transaction(txn_id)
+        TM->>TC: prepare_rollback()
+        TC->>Lock: release_all_locks()
+        Lock-->>TC: locks_released
+        TC->>MemTable: undo_changes()
+        MemTable->>MemTable: remove_uncommitted_versions()
+        MemTable-->>TC: changes_undone
+        TC->>MVCC: discard_snapshot()
+        MVCC->>MVCC: cleanup_version_chain()
+        MVCC-->>TC: snapshot_discarded
+        TC->>TC: cleanup_transaction_state()
+        TC-->>TM: transaction_rolled_back
+        TM-->>Redis: rollback_success
+        Redis-->>Client: TRANSACTION ROLLED BACK
+    end
+
+    rect rgb(248, 248, 248)
+        Note over Client,SST: **MVCC VISIBILITY RULES**
+        Note right of MVCC: **Read Committed**:<br/>See committed data only<br/>**Repeatable Read**:<br/>Consistent snapshot<br/>**Serializable**:<br/>Strict ordering
+        Note right of Lock: **Lock Compatibility:**<br/>✓ Read-Read<br/>✗ Read-Write<br/>✗ Write-Write
+        Note right of WAL: **Durability:**<br/>Force log at commit<br/>Sync to disk<br/>Atomic operations
+    end
+            </div>
+        </div>
+
+        <div class="legend">
+            <h3>📊 Component Legend</h3>
+            <div class="legend-grid">
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #007bff;"></div>
+                    <span><strong>Client:</strong> Application making requests</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #28a745;"></div>
+                    <span><strong>Redis:</strong> Protocol handler and command parser</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ffc107;"></div>
+                    <span><strong>TransactionManager:</strong> Manages transaction lifecycle</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #17a2b8;"></div>
+                    <span><strong>TransactionContext:</strong> Individual transaction state</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #dc3545;"></div>
+                    <span><strong>LockManager:</strong> Concurrency control</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #6f42c1;"></div>
+                    <span><strong>MVCC Engine:</strong> Multi-version concurrency control</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #fd7e14;"></div>
+                    <span><strong>WAL:</strong> Write-ahead logging for durability</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #20c997;"></div>
+                    <span><strong>Storage:</strong> MemTable and SST files</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="phase-explanation">
+            <h3>🔍 Transaction Phases Explained</h3>
+            <div class="phase-steps">
+                <div class="phase-step">
+                    <h4>1. Transaction Begin</h4>
+                    <p>Creates transaction context, assigns unique timestamp, and establishes consistent snapshot for isolation level.</p>
+                </div>
+                <div class="phase-step">
+                    <h4>2. Operations Phase</h4>
+                    <p>Acquires locks, checks visibility rules, logs operations to WAL, and applies changes to storage with versioning.</p>
+                </div>
+                <div class="phase-step">
+                    <h4>3. Commit Phase</h4>
+                    <p>Forces WAL flush for durability, releases locks, makes changes visible to other transactions, and cleans up state.</p>
+                </div>
+                <div class="phase-step">
+                    <h4>4. Rollback (if needed)</h4>
+                    <p>Releases locks, undoes changes, discards snapshot, and restores database to pre-transaction state.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentZoom = 1;
+        let currentStyle = 'default';
+
+        // Initialize Mermaid with better configuration
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'default',
+            themeVariables: {
+                primaryColor: '#007bff',
+                primaryTextColor: '#ffffff',
+                primaryBorderColor: '#0056b3',
+                lineColor: '#424242',
+                secondaryColor: '#f8f9fa',
+                tertiaryColor: '#e9ecef',
+                background: '#ffffff',
+                mainBkg: '#ffffff',
+                secondBkg: '#f8f9fa',
+                tertiaryBkg: '#e9ecef'
+            },
+            sequence: {
+                diagramMarginX: 50,
+                diagramMarginY: 10,
+                actorMargin: 50,
+                width: 150,
+                height: 65,
+                boxMargin: 10,
+                boxTextMargin: 5,
+                noteMargin: 10,
+                messageMargin: 35,
+                mirrorActors: true,
+                bottomMarginAdj: 1,
+                useMaxWidth: false,
+                rightAngles: false,
+                showSequenceNumbers: false
+            }
+        });
+
+        function setStyle(style) {
+            currentStyle = style;
+            let themeConfig = {};
+
+            switch(style) {
+                case 'dark':
+                    themeConfig = {
+                        theme: 'dark',
+                        themeVariables: {
+                            primaryColor: '#1e3a8a',
+                            primaryTextColor: '#ffffff',
+                            primaryBorderColor: '#3b82f6',
+                            lineColor: '#e5e7eb',
+                            secondaryColor: '#374151',
+                            tertiaryColor: '#4b5563',
+                            background: '#1f2937',
+                            mainBkg: '#1f2937',
+                            secondBkg: '#374151',
+                            tertiaryBkg: '#4b5563'
+                        }
+                    };
+                    document.body.style.background = 'linear-gradient(135deg, #1f2937 0%, #374151 100%)';
+                    break;
+                case 'forest':
+                    themeConfig = {
+                        theme: 'forest',
+                        themeVariables: {
+                            primaryColor: '#059669',
+                            primaryTextColor: '#ffffff',
+                            primaryBorderColor: '#047857',
+                            lineColor: '#374151',
+                            secondaryColor: '#ecfdf5',
+                            tertiaryColor: '#d1fae5',
+                            background: '#f0fdf4',
+                            mainBkg: '#f0fdf4',
+                            secondBkg: '#ecfdf5',
+                            tertiaryBkg: '#d1fae5'
+                        }
+                    };
+                    document.body.style.background = 'linear-gradient(135deg, #064e3b 0%, #059669 100%)';
+                    break;
+                default:
+                    themeConfig = {
+                        theme: 'default',
+                        themeVariables: {
+                            primaryColor: '#007bff',
+                            primaryTextColor: '#ffffff',
+                            primaryBorderColor: '#0056b3',
+                            lineColor: '#424242',
+                            secondaryColor: '#f8f9fa',
+                            tertiaryColor: '#e9ecef',
+                            background: '#ffffff',
+                            mainBkg: '#ffffff',
+                            secondBkg: '#f8f9fa',
+                            tertiaryBkg: '#e9ecef'
+                        }
+                    };
+                    document.body.style.background = 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
+            }
+
+            mermaid.initialize(themeConfig);
+            location.reload(); // Reload to apply new theme
+        }
+
+        function zoomIn() {
+            currentZoom += 0.1;
+            document.getElementById('transaction-diagram').style.transform = `scale(${currentZoom})`;
+            document.getElementById('transaction-diagram').style.transformOrigin = 'top center';
+        }
+
+        function zoomOut() {
+            currentZoom = Math.max(0.5, currentZoom - 0.1);
+            document.getElementById('transaction-diagram').style.transform = `scale(${currentZoom})`;
+            document.getElementById('transaction-diagram').style.transformOrigin = 'top center';
+        }
+
+        function resetZoom() {
+            currentZoom = 1;
+            document.getElementById('transaction-diagram').style.transform = 'scale(1)';
+        }
+
+        function highlightPhase(phase) {
+            const diagram = document.getElementById('transaction-diagram');
+            const rects = diagram.querySelectorAll('rect');
+
+            // Reset all highlights
+            rects.forEach(rect => {
+                rect.style.opacity = '1';
+                rect.style.filter = 'none';
+            });
+
+            // Highlight specific phase (this is a simplified approach)
+            // In a real implementation, you'd target specific elements
+            switch(phase) {
+                case 'begin':
+                    // Highlight begin phase elements
+                    break;
+                case 'operations':
+                    // Highlight operations phase elements
+                    break;
+                case 'commit':
+                    // Highlight commit phase elements
+                    break;
+            }
+        }
+
+        // Add smooth scrolling for better UX
+        document.addEventListener('DOMContentLoaded', function() {
+            const buttons = document.querySelectorAll('.btn');
+            buttons.forEach(button => {
+                button.addEventListener('click', function() {
+                    this.style.transform = 'scale(0.95)';
+                    setTimeout(() => {
+                        this.style.transform = 'translateY(-1px)';
+                    }, 100);
+                });
+            });
+        });
+    </script>
+</body>
+</html>

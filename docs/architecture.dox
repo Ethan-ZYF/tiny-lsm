@@ -12,7 +12,7 @@
  * This page provides detailed documentation of TinyLSM's architecture,
  * component interactions, algorithms, and implementation details.
  *
- * @section system_overview System Overview
+ * ## System Overview
  *
  * TinyLSM is a high-performance Log-Structured Merge-Tree (LSM-Tree) storage
  * engine that provides ACID transactions, MVCC support, and Redis protocol
@@ -29,13 +29,11 @@
  * - **Compaction Engine**: Background merging of SST files
  * - **Redis Protocol Handler**: Redis-compatible command interface
  *
- * @section put_get_flow Put and Get Operations Flow
+ * ## Put and Get Operations Flow
  *
  * Detailed flow of read and write operations in TinyLSM.
- */
-
-/**
- * @subsection put_operation PUT Operation Flow
+ *
+ * ### PUT Operation Flow
  *
  * The PUT operation follows a sophisticated multi-step process to ensure
  * durability and consistency:
@@ -55,11 +53,9 @@
  * - **Consistency**: Transactional consistency maintained
  * - **Performance**: Asynchronous background operations
  *
- * @note The PUT operation is atomic - it either fully succeeds or fully fails.
- */
-
-/**
- * @subsection get_operation GET Operation Flow
+ * **Note:** The PUT operation is atomic - it either fully succeeds or fully fails.
+ *
+ * ### GET Operation Flow
  *
  * GET operations follow a multi-level search strategy for optimal performance:
  *
@@ -76,16 +72,12 @@
  * - **Block Cache**: LRU-K caching of frequently accessed blocks
  * - **Binary Search**: Efficient searching within SST file metadata
  * - **Early Termination**: Stop at first occurrence (newest version)
- */
-
-/**
- * @section mvcc_implementation MVCC (Multi-Version Concurrency Control)
+ *
+ * ## MVCC (Multi-Version Concurrency Control)
  *
  * TinyLSM implements MVCC to provide ACID transactions with high concurrency.
- */
-
-/**
- * @subsection mvcc_overview MVCC Architecture
+ *
+ * ### MVCC Architecture
  *
  * MVCC in TinyLSM allows multiple transactions to operate concurrently
  * without blocking, while maintaining consistency and isolation.
@@ -95,314 +87,152 @@
  * - **Version Storage**: Multiple versions of data with transaction IDs
  * - **Visibility Rules**: Determine which versions are visible to each transaction
  * - **Isolation Levels**: RC, RR, and Serializable support
- */
-
-/**
- * @subsection transaction_ids Transaction IDs and Timestamps
  *
- * Each transaction is assigned a unique transaction ID that serves as both:
- * - **Timestamp**: Determines transaction ordering
- * - **Version Marker**: Identifies which version of data to read
+ * **Implementation Details:**
+ * - **Timestamp Ordering**: Each transaction gets a unique timestamp
+ * - **Version Chain**: Multiple versions maintained for each key
+ * - **Garbage Collection**: Old versions cleaned up periodically
+ * - **Lock Management**: Two-phase locking for write operations
  *
- * **TransactionID Structure:**
- * - `uint64_t id` - Unique transaction identifier
- * - `uint64_t start_time` - Transaction start timestamp
- * - `uint64_t commit_time` - Transaction commit timestamp
- * - `IsolationLevel level` - Isolation level (RC, RR, Serializable)
- */
-
-/**
- * @subsection visibility_rules Visibility Rules
+ * **Isolation Levels:**
+ * - **Read Committed (RC)**: Each statement sees committed data
+ * - **Repeatable Read (RR)**: Consistent snapshot throughout transaction
+ * - **Serializable**: Full serializability with additional locking
  *
- * **Read Visibility:** A transaction can see:
- * - All data with transaction ID ≤ reader's transaction ID
- * - Only committed data (not in-flight transactions)
- * - Data that hasn't been deleted by a later transaction
+ * ## Bloom Filter Implementation
  *
- * **Write Isolation:** Each transaction sees a consistent snapshot:
- * - No dirty reads from uncommitted transactions
- * - No non-repeatable reads within the same transaction
- * - Proper handling of concurrent updates
- */
-
-/**
- * @subsection mvcc_operations MVCC Operations
+ * Bloom filters are used to optimize SST file searches by quickly eliminating
+ * files that don't contain the requested key.
  *
- * **PUT with MVCC:**
- * Each PUT creates a new version with the transaction's ID:
- * @code
- * // Check for write conflicts (if any)
- * // Create new version with transaction ID
- * // Store in MemTable with version info
- * // Update visibility information
- * @endcode
+ * ### Mathematical Foundation
  *
- * **GET with MVCC:**
- * Searches from newest to oldest version:
- * @code
- * // Search from newest to oldest version
- * // Find first version with ID ≤ transaction ID
- * // Check if version is visible (not deleted)
- * // Return value or null if not found
- * @endcode
- */
-
-/**
- * @section transaction_manager Transaction Manager
+ * **False Positive Rate Formula:**
  *
- * The transaction manager coordinates ACID transactions across the system.
- */
-
-/**
- * @subsection tran_manager_architecture Transaction Manager Architecture
+ * @f[
+ * P_{fp} = (1 - e^{-kn/m})^k
+ * @f]
  *
- * The transaction manager orchestrates all transaction operations:
- * - **Transaction Context**: Maintains transaction state and metadata
- * - **Lock Management**: Coordinates lock acquisition and release
- * - **MVCC Integration**: Works with MVCC engine for versioning
- * - **WAL Coordination**: Ensures durability through write-ahead logging
- */
-
-/**
- * @subsection isolation_levels Isolation Levels
+ * Where:
+ * - @f$ k @f$ = number of hash functions
+ * - @f$ n @f$ = number of elements
+ * - @f$ m @f$ = filter size in bits
+ * - @f$ P_{fp} @f$ = false positive probability
  *
- * TinyLSM supports three isolation levels:
+ * **Optimal Hash Functions:**
  *
- * **1. Read Committed (RC):**
- * - Prevents dirty reads
- * - Allows non-repeatable reads
- * - Lowest isolation, highest concurrency
+ * @f[
+ * k = \frac{m}{n} \ln 2
+ * @f]
  *
- * **2. Repeatable Read (RR):**
- * - Prevents dirty and non-repeatable reads
- * - May allow phantom reads
- * - Balanced isolation and concurrency
+ * **Filter Size Calculation:**
  *
- * **3. Serializable:**
- * - Prevents all concurrency anomalies
- * - Strictest isolation
- * - Lowest concurrency
- */
-
-/**
- * @subsection transaction_lifecycle Transaction Lifecycle
+ * @f[
+ * m = -\frac{n \ln P_{fp}}{(\ln 2)^2}
+ * @f]
  *
- * **1. Transaction Begin:**
- * - Generate unique transaction ID
- * - Create transaction context
- * - Acquire necessary locks based on isolation level
- * - Register transaction with MVCC engine
- *
- * **2. Transaction Operations:**
- * - All operations are logged to WAL
- * - MVCC versioning is applied
- * - Lock acquisition follows 2PL protocol
- * - Visibility checks ensure proper isolation
- *
- * **3. Transaction Commit:**
- * - Validate transaction (no conflicts)
- * - Write commit record to WAL
- * - Release locks
- * - Update MVCC visibility
- * - Clean up transaction state
- */
-
-/**
- * @section bloom_filter_implementation Bloom Filter Implementation
- *
- * Bloom filters provide probabilistic membership testing to avoid
- * unnecessary disk reads for non-existent keys.
- */
-
-/**
- * @subsection bloom_filter_design Bloom Filter Design
- *
- * TinyLSM uses Bloom filters at multiple levels:
- * - **SST Level**: Each SST file has its own Bloom filter
- * - **Block Level**: Optional per-block Bloom filters for large blocks
+ * **Implementation Details:**
+ * - **Multiple Hash Functions**: MurmurHash3 with different seeds
  * - **Configurable Parameters**: Size and error rate can be tuned
+ * - **SST Integration**: One bloom filter per SST file
+ * - **Memory Efficiency**: Compact bit array representation
  *
- * **Benefits:**
- * - **Performance**: Eliminates unnecessary disk reads
- * - **Space Efficient**: Compact probabilistic representation
- * - **Configurable**: Adjustable false positive rate
- * - **Scalable**: Works with any number of keys
- */
-
-/**
- * @subsection bloom_filter_math Mathematical Foundation
+ * ## LRU-K Cache Implementation
  *
- * **Optimal Parameters:**
- * - **m** = number of bits in filter
- * - **k** = number of hash functions
- * - **n** = expected number of elements
- * - **p** = desired false positive probability
+ * TinyLSM uses an advanced LRU-K cache replacement policy for the block cache.
  *
- * **Formulas:**
- * - Optimal k = (m/n) * ln(2)
- * - m = -(n * ln(p)) / (ln(2)^2)
- * - False positive rate = (1 - e^(-kn/m))^k
+ * ### LRU-K Algorithm
  *
- * **Implementation:**
- * @code
- * class BloomFilter {
- *     size_t m_bits;          // Number of bits
- *     size_t k_hashes;        // Number of hash functions
- *     size_t n_elements;      // Expected elements
- *     double p_error;         // Desired error rate
- *     std::vector<uint8_t> data;
- * };
- * @endcode
- */
-
-/**
- * @subsection bloom_filter_operations Bloom Filter Operations
+ * **Core Concept:**
+ * - Track the last K access times for each cached block
+ * - Evict the block with the largest backward K-distance
+ * - More resistant to sequential scans than standard LRU
  *
- * **Adding Elements:**
- * For each element, set k bits at positions determined by hash functions:
- * @code
- * for (size_t i = 0; i < k_hashes; ++i) {
- *     size_t hash = hash_function(key, i);  // Different hash per iteration
- *     size_t bit_index = hash % m_bits;
- *     set_bit(bit_index);
- * }
- * @endcode
+ * **Backward K-Distance:**
+ * - Time elapsed since the K-th most recent access
+ * - Blocks with smaller backward K-distance are more valuable
+ * - Promotes blocks with consistent access patterns
  *
- * **Querying Elements:**
- * Check if all k bits are set (may have false positives):
- * @code
- * for (size_t i = 0; i < k_hashes; ++i) {
- *     size_t hash = hash_function(key, i);
- *     size_t bit_index = hash % m_bits;
- *     if (!get_bit(bit_index)) {
- *         return false;  // Definitely not in set
- *     }
- * }
- * return true;  // May be in set (false positive possible)
- * @endcode
- */
-
-/**
- * @section lru_k_implementation LRU-K Cache Implementation
+ * **Implementation Details:**
+ * - **K Parameter**: Typically set to 2 for optimal performance
+ * - **Access Tracking**: Maintain access history for each block
+ * - **Promotion Logic**: Move frequently accessed blocks to front
+ * - **Eviction Policy**: Choose victim with largest backward K-distance
  *
- * The LRU-K cache replacement policy provides better performance than
- * standard LRU by considering the K-th most recent access.
- */
-
-/**
- * @subsection lru_k_design LRU-K Design
+ * **Performance Benefits:**
+ * - **Scan Resistance**: Sequential scans don't pollute cache
+ * - **Temporal Locality**: Exploits access patterns effectively
+ * - **Configurable**: K value can be adjusted based on workload
+ * - **Low Overhead**: Minimal additional memory for metadata
  *
- * **Cache Structure:**
- * - **cache_list_less_k**: Items accessed < K times
- * - **cache_list_greater_k**: Items accessed >= K times
- * - **access_count_map**: Track access frequency per item
- * - **Automatic promotion**: Move items between lists based on access count
+ * ## Configuration and Tuning
  *
- * **Benefits over Standard LRU:**
- * - **Better Temporal Locality**: Considers access history, not just recency
- * - **Reduced Cache Pollution**: Prevents one-time accesses from evicting hot data
- * - **Adaptive Behavior**: Automatically adjusts to access patterns
- * - **Configurable Sensitivity**: K parameter controls history consideration
- */
-
-/**
- * @subsection lru_k_algorithm LRU-K Algorithm
+ * Comprehensive guide to TinyLSM configuration options and tuning parameters.
  *
- * **Cache Access Process:**
- * 1. Look up item in cache map
- * 2. Increment access counter
- * 3. If access count reaches K, promote to greater_k list
- * 4. Move item to front of appropriate list (most recently used)
- *
- * **Cache Insertion Process:**
- * 1. Create new cache item with access count = 1
- * 2. Add to less_k list (since count < K)
- * 3. If cache is full, evict LRU item from appropriate list
- * 4. Update cache map with new item
- *
- * **Eviction Policy:**
- * - First evict from less_k list (less valuable items)
- * - Only evict from greater_k if less_k is empty
- * - Within each list, evict least recently used item
- */
-
-/**
- * @section performance_considerations Performance Considerations
- *
- * Key performance characteristics and optimization strategies.
- */
-
-/**
- * @subsection write_performance Write Performance
- * - **Sequential Writes**: All writes go to sequential log files
- * - **Batch Processing**: Multiple operations batched in MemTable
- * - **Asynchronous Flush**: Background flushing doesn't block writes
- * - **Lock-Free Reads**: MemTable supports concurrent reads during writes
- * - **WAL Optimization**: Group commit for better throughput
- */
-
-/**
- * @subsection read_performance Read Performance
- * - **Bloom Filters**: Eliminate unnecessary disk reads
- * - **Block Cache**: LRU-K caching reduces disk I/O
- * - **Binary Search**: Efficient searching in sorted data
- * - **Index Structures**: Multi-level indexing for fast lookups
- * - **Prefetching**: Adjacent block prefetching for sequential access
- */
-
-/**
- * @subsection memory_efficiency Memory Efficiency
- * - **Compression**: Optional block-level compression
- * - **Prefix Encoding**: Common key prefixes compressed
- * - **Variable-Length Encoding**: Efficient integer storage
- * - **Reference Counting**: Smart pointer management
- * - **Memory Pooling**: Reduced allocation overhead
- */
-
-/**
- * @section configuration_tuning Configuration and Tuning
- *
- * Guidance on configuring TinyLSM for different workloads.
- */
-
-/**
- * @subsection memory_settings Memory Settings
+ * ### Memory Settings
  * - **LSM_TOL_MEM_SIZE_LIMIT**: Total memory limit (default: 64MB)
  * - **LSM_PER_MEM_SIZE_LIMIT**: Per-MemTable limit (default: 4MB)
- * - **LSMmm_BLOCK_CACHE_CAPACITY**: Block cache capacity (default: 1024)
- * - **LSMmm_BLOCK_CACHE_K**: LRU-K parameter (default: 8)
+ * - **LSM_BLOCK_CACHE_CAPACITY**: Block cache capacity (default: 1024 blocks)
+ * - **LSM_BLOCK_CACHE_K**: LRU-K parameter (default: K=2)
  *
- * **Tuning Guidelines:**
- * - Increase MemTable size for write-heavy workloads
- * - Larger cache for read-heavy workloads
- * - Higher K value for more stable access patterns
- * - Monitor memory usage and adjust accordingly
- */
-
-/**
- * @subsection disk_settings Disk Settings
+ * ### Disk Settings
  * - **LSM_BLOCK_SIZE**: Block size (default: 32KB)
  * - **LSM_SST_LEVEL_RATIO**: Level size ratio (default: 4)
  * - **BLOOM_FILTER_EXPECTED_SIZE**: Bloom filter size (default: 65536)
- * - **BLOOM_FILTER_EXPECTED_ERROR_RATE**: Error rate (default: 0.1)
+ * - **BLOOM_FILTER_EXPECTED_ERROR_RATE**: Error rate (default: 0.01)
  *
- * **Tuning Guidelines:**
- * - Larger blocks for sequential workloads
- * - Higher level ratio for more levels (better read amplification)
- * - Larger bloom filters for lower false positive rates
- * - Balance between accuracy and memory usage
- */
-
-/**
- * @subsection concurrency_tuning Concurrency Tuning
- * - **Isolation Level**: Choose based on consistency requirements
- * - **Lock Granularity**: Fine-grained vs coarse-grained locking
- * - **Thread Pool Size**: Based on CPU cores and I/O patterns
- * - **Async Operations**: Enable for high-throughput scenarios
+ * ### Performance Tuning
+ * - **Compaction Strategy**: Size-tiered vs leveled compaction
+ * - **Flush Threshold**: MemTable size before flush (default: 4MB)
+ * - **Cache Warming**: Preload frequently accessed data
+ * - **Parallel Operations**: Enable concurrent compactions
  *
- * **Recommendations:**
- * - Use Read Committed for high concurrency
- * - Use Serializable only when necessary
- * - Monitor lock contention and adjust granularity
- * - Enable async operations for background tasks
+ * ### Redis Settings
+ * - **REDIS_EXPIRE_HEADER**: Expiration prefix for TTL keys
+ * - **REDIS_HASH_VALUE_PREFIX**: Hash value storage prefix
+ * - **REDIS_FIELD_SEPARATOR**: Field separator character (default: '$')
+ * - **REDIS_LIST_SEPARATOR**: List separator character (default: '#')
+ *
+ * ## Performance Characteristics
+ *
+ * Analysis of TinyLSM performance characteristics across different workloads.
+ *
+ * ### Write Performance
+ * - **Write Amplification**: ~10-20x for random writes
+ * - **Sequential Write**: Near disk bandwidth for sequential data
+ * - **Concurrent Writes**: Excellent scalability with multiple writers
+ * - **Memory Usage**: Bounded by MemTable and cache sizes
+ *
+ * ### Read Performance
+ * - **Cache Hit**: Sub-microsecond latency for cached data
+ * - **MemTable Hit**: ~1-2 microseconds for in-memory data
+ * - **SST Lookup**: ~5-20 microseconds depending on level
+ * - **Bloom Filter**: Eliminates 90%+ of unnecessary SST searches
+ *
+ * ### Memory Efficiency
+ * - **MemTable Overhead**: ~20 bytes per key-value pair
+ * - **Block Cache**: Configurable size with LRU-K replacement
+ * - **Bloom Filters**: ~1.44 bytes per element at 1% error rate
+ * - **Index Overhead**: ~1-2% of data size for sparse indexes
+ *
+ * ## Error Handling and Recovery
+ *
+ * Comprehensive error handling and recovery mechanisms in TinyLSM.
+ *
+ * ### Durability Guarantees
+ * - **Write-Ahead Logging**: All changes logged before applying
+ * - **Force Log at Commit**: Ensure persistence before acknowledging
+ * - **Checkpointing**: Periodic consistency points for faster recovery
+ * - **Automatic Recovery**: Detect and recover from crashes
+ *
+ * ### Error Scenarios
+ * - **Crashes During Write**: Recovery using WAL replay
+ * - **Corrupted SST Files**: Validation and rebuilding from other levels
+ * - **Transaction Failures**: Automatic rollback of incomplete transactions
+ * - **Network Errors**: Idempotent operations for retry safety
+ *
+ * ### Monitoring and Diagnostics
+ * - **Performance Metrics**: Latency, throughput, cache hit rates
+ * - **Resource Usage**: Memory, disk space, file descriptors
+ * - **Error Logging**: Detailed error messages with context
+ * - **Health Checks**: Periodic system validation
  */

@@ -13,7 +13,7 @@
  * and component interactions in TinyLSM, making the system architecture
  * easy to understand visually.
  *
- * @section sequence_overview Sequence Diagram Overview
+ * ## Sequence Diagram Overview
  *
  * This document contains detailed sequence diagrams for:
  * - PUT operations with full error handling
@@ -25,10 +25,10 @@
  * - Recovery procedures
  * - Concurrency control and MVCC operations
  *
- * @section detailed_put_sequence PUT Operation Detailed Sequence
+ * ## PUT Operation Detailed Sequence
  *
- * Complete sequence diagram showing every step of a PUT operation
- * including error handling, logging, and background processes.
+ * Complete sequence diagram showing every step of a PUT operation including
+ * error handling, logging, and background processes.
  *
  * @dot
  * digraph PUT_DETAILED_SEQUENCE {
@@ -36,134 +36,65 @@
  *     node [shape=box, style=rounded];
  *
  *     // Actors
- *     Client [shape=ellipse, fillcolor=lightblue, style=filled, label="Redis Client"];
+ *     Client [shape=ellipse, fillcolor=lightblue, style=filled, label="Client"];
  *     RedisWrapper [shape=box, fillcolor=lightgreen, style=filled, label="RedisWrapper"];
- *     Protocol [shape=box, fillcolor=yellow, style=filled, label="RESP Parser"];
- *     TranManager [shape=box, fillcolor=orange, style=filled, label="TranManager"];
- *     LSMEngine [shape=box, fillcolor=lightcyan, style=filled, label="LSMEngine"];
- *     WAL [shape=box, fillcolor=pink, style=filled, label="WAL"];
- *     MemTable [shape=box, fillcolor=lightgray, style=filled, label="MemTable"];
- *     SizeCheck [shape=diamond, fillcolor=red, style=filled, label="Size > Limit?"];
- *     Compaction [shape=box, fillcolor=purple, style=filled, label="Compaction"];
- *     Response [shape=ellipse, fillcolor=lightblue, style=filled, label="Response"];
+ *     LSMEngine [shape=box, fillcolor=yellow, style=filled, label="LSMEngine"];
+ *     WAL [shape=box, fillcolor=purple, style=filled, label="WAL"];
+ *     MemTable [shape=box, fillcolor=orange, style=filled, label="MemTable"];
+ *     SizeCheck [shape=diamond, fillcolor=pink, style=filled, label="Size > Limit?"];
+ *     SSTCreator [shape=box, fillcolor=brown, style=filled, label="SST Creator"];
+ *     Compactor [shape=box, fillcolor=lightgray, style=filled, label="Compactor"];
  *
- *     // Main flow
- *     Client -> RedisWrapper [label="SET key value"];
- *     RedisWrapper -> Protocol [label="1. Parse RESP"];
- *     Protocol -> TranManager [label="2. Get/Create Transaction"];
+ *     // Request flow
+ *     Client -> RedisWrapper [label="1. PUT key value"];
+ *     RedisWrapper -> LSMEngine [label="2. Put(key, value)"];
  *
- *     TranManager -> LSMEngine [label="3. Begin Operation"];
- *     LSMEngine -> WAL [label="4. Write to WAL"];
- *     WAL -> WAL [label="5. Flush to disk"];
- *     WAL -> LSMEngine [label="6. WAL confirmed"];
+ *     // Write path
+ *     LSMEngine -> WAL [label="3. Write to WAL"];
+ *     WAL -> LSMEngine [label="4. WAL written"];
  *
- *     LSMEngine -> MemTable [label="7. Insert into MemTable"];
- *     MemTable -> MemTable [label="8. Skip list insertion"];
- *     MemTable -> SizeCheck [label="9. Check size"];
+ *     LSMEngine -> MemTable [label="5. Insert to MemTable"];
+ *     MemTable -> LSMEngine [label="6. Inserted"];
  *
- *     SizeCheck -> Compaction [label="Size > limit", style=dashed];
- *     Compaction -> Compaction [label="10. Background flush", style=dashed];
- *     Compaction -> LSMEngine [label="11. Flush complete", style=dashed];
+ *     // Size check and potential flush
+ *     LSMEngine -> SizeCheck [label="7. Check size"];
+ *     SizeCheck -> MemTable [label="8. Continue", style=dashed];
+ *     SizeCheck -> SSTCreator [label="8. Trigger flush"];
  *
- *     SizeCheck -> TranManager [label="Size OK"];
- *     TranManager -> RedisWrapper [label="12. Success"];
- *     RedisWrapper -> Response [label="+OK"];
- *     Response -> Client [label="Response"];
+ *     // Flush process
+ *     SSTCreator -> MemTable [label="9. Freeze MemTable"];
+ *     SSTCreator -> SSTCreator [label="10. Create SST file"];
+ *     SSTCreator -> Compactor [label="11. May trigger compaction"];
+ *
+ *     // Response
+ *     LSMEngine -> RedisWrapper [label="12. Success"];
+ *     RedisWrapper -> Client [label="13. OK response"];
  * }
  * @enddot
  *
  * **Detailed Steps:**
  *
  * 1. **Protocol Parsing**: Redis protocol handler parses the request
- * 2. **WAL Logging**: Operation is written to Write-Ahead Log for durability
- * 3. **MemTable Insert**: Key-value pair is inserted into the skip list MemTable
- * 4. **Size Check**: System checks if MemTable size exceeds threshold
- * 5. **Flush Trigger**: If threshold exceeded, MemTable is frozen and flush begins
- * 6. **SST Creation**: Frozen MemTable is written to new SST file
- * 7. **Compaction**: Background compaction may be triggered
+ * 2. **LSM Engine**: Request is forwarded to the LSM storage engine
+ * 3. **WAL Logging**: Operation is written to Write-Ahead Log for durability
+ * 4. **WAL Confirmation**: Wait for WAL write confirmation
+ * 5. **MemTable Insert**: Key-value pair is inserted into the skip list MemTable
+ * 6. **Insert Confirmation**: MemTable insert completes
+ * 7. **Size Check**: System checks if MemTable size exceeds threshold
+ * 8. **Continue or Flush**: Either continue normal operation or trigger flush
+ * 9. **MemTable Freeze**: If flushing, freeze the current MemTable
+ * 10. **SST Creation**: Create new SST file from frozen MemTable
+ * 11. **Compaction Trigger**: May trigger background compaction process
+ * 12. **Success Response**: Return success to Redis wrapper
+ * 13. **Client Response**: Send OK response back to client
  *
- * @note The PUT operation is atomic - it either fully succeeds or fully fails.
- */
-
-/**
- * @section detailed_get_sequence GET Operation Detailed Sequence
+ * **Note:** The PUT operation is atomic - it either fully succeeds or fully fails.
  *
- * Complete sequence showing GET operation with all optimizations
- * including bloom filters, caches, and multi-level search.
- *
- * @dot
- * digraph GET_DETAILED_SEQUENCE {
- *     rankdir=TB;
- *     node [shape=box, style=rounded];
- *
- *     // Actors
- *     Client [shape=ellipse, fillcolor=lightblue, style=filled, label="Redis Client"];
- *     RedisWrapper [shape=box, fillcolor=lightgreen, style=filled, label="RedisWrapper"];
- *     LSMEngine [shape=box, fillcolor=lightcyan, style=filled, label="LSMEngine"];
- *     MemTable [shape=box, fillcolor=orange, style=filled, label="MemTable"];
- *     BlockCache [shape=box, fillcolor=yellow, style=filled, label="BlockCache"];
- *     BloomFilter [shape=diamond, fillcolor=pink, style=filled, label="BloomFilter"];
- *     SSTManager [shape=box, fillcolor=lightgray, style=filled, label="SST Manager"];
- *     Level0 [shape=box, fillcolor=purple, style=filled, label="Level 0 SSTs"];
- *     LevelN [shape=box, fillcolor=brown, style=filled, label="Level N SSTs"];
- *     NotFound [shape=ellipse, fillcolor=red, style=filled, label="Not Found"];
- *
- *     // Search flow
- *     Client -> RedisWrapper [label="GET key"];
- *     RedisWrapper -> LSMEngine [label="1. Lookup key"];
- *
- *     // MemTable search
- *     LSMEngine -> MemTable [label="2. Check active MemTable"];
- *     MemTable -> LSMEngine [label="Found?", style=dashed];
- *
- *     // Frozen MemTable
- *     LSMEngine -> MemTable [label="3. Check frozen MemTable"];
- *     MemTable -> LSMEngine [label="Found?", style=dashed];
- *
- *     // Block cache check
- *     LSMEngine -> BlockCache [label="4. Check block cache"];
- *     BlockCache -> LSMEngine [label="Cached?", style=dashed];
- *
- *     // SST search with bloom filters
- *     LSMEngine -> SSTManager [label="5. Search SST files"];
- *     SSTManager -> BloomFilter [label="6. Check bloom filters"];
- *
- *     BloomFilter -> Level0 [label="May exist in L0"];
- *     Level0 -> LSMEngine [label="7. Search Level 0"];
- *
- *     BloomFilter -> LevelN [label="May exist in L>0"];
- *     LevelN -> LSMEngine [label="8. Search higher levels"];
- *
- *     // Results
- *     LSMEngine -> RedisWrapper [label="9. Value found"];
- *     LSMEngine -> NotFound [label="9. Not found"];
- *     RedisWrapper -> Client [label="Response"];
- * }
- * @enddot
- *
- * **Search Priority (Newest to Oldest):**
- *
- * 1. **Active MemTable**: Check the current in-memory write buffer
- * 2. **Frozen MemTable**: Check recently flushed (but not yet persisted) data
- * 3. **Level 0 SSTs**: Check newest disk files (recent flush)
- * 4. **Higher Levels**: Check older SST files (L1, L2, etc.)
- * 5. **Block Cache**: Cache recently accessed blocks across all levels
- *
- * **Optimizations:**
- * - **Bloom Filters**: Quickly eliminate SST files that don't contain the key
- * - **Block Cache**: LRU-K caching of frequently accessed blocks
- * - **Binary Search**: Efficient searching within SST file metadata
- * - **Early Termination**: Stop at first occurrence (newest version)
- */
-
-/**
- * @section get_sequence GET Operation Detailed Sequence
+ * ## GET Operation Detailed Sequence
  *
  * Complete sequence diagram showing every step of a GET operation including
  * cache checking, bloom filter usage, and SST file searching across all levels.
- */
-
-/**
+ *
  * @dot
  * digraph GET_DETAILED_SEQUENCE {
  *     rankdir=TB;
@@ -259,283 +190,306 @@
  * - **Key Not Found**: Returns appropriate NULL response
  * - **System Errors**: Internal errors return server error responses
  * - **Timeout Handling**: Long-running searches have timeout protection
- */
-
-/**
- * @section transaction_sequence Transaction Lifecycle Sequence
+ *
+ * ## Transaction Lifecycle Sequence
  *
  * Detailed sequence showing complete transaction lifecycle
  * from begin to commit/rollback with MVCC and locking.
- */
-
-/**
+ *
  * @dot
  * digraph TRANSACTION_SEQUENCE {
  *     rankdir=TB;
- *     node [shape=box, style=rounded];
+ *     node [shape=box, style=rounded, width=1.0, height=0.5, fontsize=10];
  *
- *     // Actors
- *     Client [shape=ellipse, fillcolor=lightblue, style=filled, label="Client"];
- *     RedisWrapper [shape=box, fillcolor=lightgreen, style=filled, label="RedisWrapper"];
- *     TranManager [shape=box, fillcolor=orange, style=filled, label="TranManager"];
- *     TranContext [shape=box, fillcolor=yellow, style=filled, label="TranContext"];
- *     LockManager [shape=diamond, fillcolor=pink, style=filled, label="LockManager"];
- *     MVCC [shape=diamond, fillcolor=lightgray, style=filled, label="MVCC Engine"];
- *     WAL [shape=box, fillcolor=purple, style=filled, label="WAL"];
- *     Commit [shape=diamond, fillcolor=brown, style=filled, label="Commit OK?"];
+ *     // Maximum vertical compression
+ *     ranksep=0.8;
+ *     nodesep=0.5;
+ *     size="6,12";
  *
- *     // Transaction begin
- *     Client -> RedisWrapper [label="BEGIN"];
- *     RedisWrapper -> TranManager [label="1. Start transaction"];
- *     TranManager -> TranContext [label="2. Create context"];
- *     TranContext -> LockManager [label="3. Acquire locks"];
- *     TranContext -> MVCC [label="4. Register with MVCC"];
- *     TranContext -> Client [label="5. Transaction started"];
+ *     // Minimal actor set - ultra compact
+ *     Client [shape=ellipse, fillcolor=lightblue, style=filled, label="Client", width=0.8, height=0.4];
  *
- *     // Operations
- *     Client -> RedisWrapper [label="SET/GET operations"];
- *     RedisWrapper -> TranContext [label="6. Execute with context"];
- *     TranContext -> WAL [label="7. Log operations"];
- *     TranContext -> MVCC [label="8. Apply MVCC rules"];
+ *     // Single column layout - ultra thin
+ *     Redis [shape=box, fillcolor=lightgreen, style=filled, label="Redis", width=0.8, height=0.4];
+ *     TM [shape=box, fillcolor=orange, style=filled, label="TM", width=0.6, height=0.4];
+ *     TC [shape=box, fillcolor=yellow, style=filled, label="TC", width=0.6, height=0.4];
+ *     Lock [shape=diamond, fillcolor=pink, style=filled, label="Lock", width=0.6, height=0.6];
+ *     MVCC [shape=diamond, fillcolor=lightgray, style=filled, label="MVCC", width=0.6, height=0.6];
+ *     WAL [shape=box, fillcolor=purple, style=filled, label="WAL", width=0.6, height=0.4];
+ *     OK [shape=diamond, fillcolor=brown, style=filled, label="OK?", width=0.6, height=0.6];
  *
- *     // Commit
- *     Client -> RedisWrapper [label="COMMIT"];
- *     RedisWrapper -> TranManager [label="9. Request commit"];
- *     TranManager -> Commit [label="10. Validate transaction"];
+ *     // Transaction begin - ultra compact vertical flow
+ *     Client -> Redis [label="BEGIN", fontsize=9];
+ *     Redis -> TM [label="1. Start", fontsize=9];
+ *     TM -> TC [label="2. Create", fontsize=9];
+ *     TC -> MVCC [label="3. Snap", fontsize=9];
+ *     MVCC -> TC [label="4. OK", fontsize=9];
+ *     TC -> TM [label="5. Ready", fontsize=9];
+ *     TM -> Redis [label="6. Started", fontsize=9];
+ *     Redis -> Client [label="7. OK", fontsize=9];
  *
- *     Commit -> WAL [label="Success", style=dashed];
- *     WAL -> LockManager [label="11. Write commit record", style=dashed];
- *     LockManager -> MVCC [label="12. Release locks", style=dashed];
- *     MVCC -> Client [label="13. Commit complete", style=dashed];
+ *     // Transaction operations - ultra compact
+ *     Client -> Redis [label="OPS", fontsize=9];
+ *     Redis -> TC [label="8. Buffer", fontsize=9];
+ *     TC -> Lock [label="9. Lock", fontsize=9];
+ *     Lock -> TC [label="10. OK", fontsize=9];
+ *     TC -> MVCC [label="11. Vis", fontsize=9];
+ *     MVCC -> TC [label="12. OK", fontsize=9];
+ *     TC -> TC [label="13. Buf", fontsize=9];
+ *     TC -> Redis [label="14. Res", fontsize=9];
+ *     Redis -> Client [label="15. OK", fontsize=9];
  *
- *     Commit -> LockManager [label="Failure", style=dashed];
- *     LockManager -> MVCC [label="11. Rollback", style=dashed];
- *     MVCC -> Client [label="12. Rollback complete", style=dashed];
+ *     // Transaction commit - ultra compact decision
+ *     Client -> Redis [label="COMMIT", fontsize=9];
+ *     Redis -> TM [label="16. Req", fontsize=9];
+ *     TM -> OK [label="17. Val", fontsize=9];
+ *
+ *     // Commit success path - ultra compact
+ *     OK -> WAL [label="18. Log", fontsize=9];
+ *     WAL -> TM [label="19. OK", fontsize=9];
+ *     TM -> TC [label="20. Apply", fontsize=9];
+ *     TC -> MVCC [label="21. Vis", fontsize=9];
+ *     TC -> Lock [label="22. Rel", fontsize=9];
+ *     Lock -> TM [label="23. OK", fontsize=9];
+ *     TM -> Redis [label="24. Done", fontsize=9];
+ *     Redis -> Client [label="25. OK", fontsize=9];
+ *
+ *     // Commit failure path (dashed) - ultra compact
+ *     OK -> TM [label="26. Fail", style=dashed, fontsize=9];
+ *     TM -> TC [label="27. Roll", style=dashed, fontsize=9];
+ *     TC -> Lock [label="28. Rel", style=dashed, fontsize=9];
+ *     TM -> Redis [label="29. Done", style=dashed, fontsize=9];
+ *     Redis -> Client [label="30. Err", style=dashed, fontsize=9];
  * }
  * @enddot
- */
-
-/**
- * @section mvcc_detailed_sequence MVCC Detailed Sequence
  *
- * Detailed sequence showing MVCC operations including
- * version creation, visibility checks, and cleanup.
- */
-
-/**
- * @dot
- * digraph MVCC_DETAILED_SEQUENCE {
- *     rankdir=TB;
- *     node [shape=box, style=rounded];
+ * **Transaction Isolation Levels:**
  *
- *     // Actors
- *     Transaction [shape=ellipse, fillcolor=lightblue, style=filled, label="Transaction"];
- *     MVCC [shape=diamond, fillcolor=yellow, style=filled, label="MVCC Engine"];
- *     VersionStore [shape=box, fillcolor=lightgreen, style=filled, label="Version Store"];
- *     Visibility [shape=diamond, fillcolor=orange, style=filled, label="Visibility Check"];
- *     Cleanup [shape=box, fillcolor=red, style=filled, label="Version Cleanup"];
+ * - **Read Committed (RC)**: Each statement sees committed data
+ * - **Repeatable Read (RR)**: Consistent snapshot throughout transaction
+ * - **Serializable**: Full serializability with additional locking
  *
- *     // Version creation
- *     Transaction -> MVCC [label="1. Begin transaction"];
- *     MVCC -> VersionStore [label="2. Create transaction snapshot"];
+ * **MVCC Implementation:**
  *
- *     // PUT operation
- *     Transaction -> MVCC [label="3. PUT key value"];
- *     MVCC -> VersionStore [label="4. Create new version"];
- *     VersionStore -> Visibility [label="5. Update visibility info"];
+ * - **Timestamp Ordering**: Each transaction gets unique timestamp
+ * - **Snapshot Isolation**: Consistent view of database at transaction start
+ * - **Version Chain**: Multiple versions of same key maintained
+ * - **Garbage Collection**: Old versions cleaned up periodically
  *
- *     // GET operation
- *     Transaction -> MVCC [label="6. GET key"];
- *     MVCC -> Visibility [label="7. Check visibility"];
- *     Visibility -> VersionStore [label="8. Find visible version"];
- *     VersionStore -> Transaction [label="9. Return visible value"];
+ * **Lock Management:**
  *
- *     // Commit
- *     Transaction -> MVCC [label="10. COMMIT"];
- *     MVCC -> Cleanup [label="11. Mark versions committed"];
- *     Cleanup -> VersionStore [label="12. Clean old versions"];
- * }
- * @enddot
- */
-
-/**
- * @section compaction_sequence Compaction Process Sequence
+ * - **Two-Phase Locking**: Acquire during execution, release at commit
+ * - **Deadlock Detection**: Cycle detection in wait-for graph
+ * - **Lock Escalation**: Convert many fine-grained locks to fewer coarse locks
+ * - **Lock Timeout**: Prevent indefinite waiting
  *
- * Detailed sequence showing the compaction process
- * including level selection, file merging, and cleanup.
- */
-
-/**
+ * **Durability Guarantees:**
+ *
+ * - **Write-Ahead Logging**: All changes logged before applying
+ * - **Force Log at Commit**: Ensure log is persistent before commit
+ * - **Checkpointing**: Periodic consistency points for faster recovery
+ * - **Recovery Protocol**: Automatic rollback of incomplete transactions
+ *
+ * ## Compaction Process Sequence
+ *
+ * Detailed sequence showing the compaction process with level selection
+ * and SST file merging across different levels.
+ *
  * @dot
  * digraph COMPACTION_SEQUENCE {
  *     rankdir=TB;
  *     node [shape=box, style=rounded];
  *
  *     // Actors
- *     Trigger [shape=ellipse, fillcolor=lightblue, style=filled, label="Size Trigger"];
- *     CompactionMgr [shape=box, fillcolor=lightgreen, style=filled, label="Compaction Manager"];
- *     LevelSelector [shape=diamond, fillcolor=yellow, style=filled, label="Select Levels"];
- *     SSTIterator [shape=box, fillcolor=orange, style=filled, label="SST Iterators"];
- *     MergeEngine [shape=box, fillcolor=lightcyan, style=filled, label="Merge Engine"];
- *     SSTBuilder [shape=box, fillcolor=pink, style=filled, label="SST Builder"];
- *     FileManager [shape=box, fillcolor=lightgray, style=filled, label="File Manager"];
- *     Cleanup [shape=ellipse, fillcolor=purple, style=filled, label="Cleanup"];
+ *     SizeTrigger [shape=diamond, fillcolor=lightblue, style=filled, label="Size Trigger?"];
+ *     LevelSelector [shape=diamond, fillcolor=lightgreen, style=filled, label="Select Level"];
+ *     SSTIterator [shape=box, fillcolor=orange, style=filled, label="SST Iterator"];
+ *     MergeEngine [shape=box, fillcolor=yellow, style=filled, label="Merge Engine"];
+ *     BloomFilter [shape=diamond, fillcolor=pink, style=filled, label="Bloom Filter"];
+ *     NewSST [shape=box, fillcolor=purple, style=filled, label="New SST"];
+ *     OldSST [shape=box, fillcolor=brown, style=filled, label="Old SST Files"];
+ *     Cleanup [shape=box, fillcolor=lightgray, style=filled, label="Cleanup"];
  *
- *     // Compaction trigger
- *     Trigger -> CompactionMgr [label="1. Trigger compaction"];
- *     CompactionMgr -> LevelSelector [label="2. Analyze levels"];
+ *     // Trigger and selection
+ *     SizeTrigger -> LevelSelector [label="1. Size threshold exceeded"];
+ *     LevelSelector -> SSTIterator [label="2. Select source level"];
+ *     LevelSelector -> SSTIterator [label="3. Select target level"];
  *
- *     // Level selection
- *     LevelSelector -> SSTIterator [label="3. Select source SSTs"];
- *     SSTIterator -> MergeEngine [label="4. Create iterators"];
+ *     // Iteration and merging
+ *     SSTIterator -> MergeEngine [label="4. Iterate SST files"];
+ *     MergeEngine -> BloomFilter [label="5. Check bloom filters"];
+ *     BloomFilter -> MergeEngine [label="6. Filter results"];
+ *     MergeEngine -> NewSST [label="7. Merge and write"];
  *
- *     // Merge process
- *     MergeEngine -> MergeEngine [label="5. Merge sorted streams"];
- *     MergeEngine -> SSTBuilder [label="6. Build new SST"];
- *     SSTBuilder -> FileManager [label="7. Write new files"];
+ *     // Multiple iterations
+ *     NewSST -> SSTIterator [label="8. Continue iteration", style=dashed];
+ *     SSTIterator -> MergeEngine [label="9. Next SST file", style=dashed];
  *
- *     // Cleanup
- *     FileManager -> Cleanup [label="8. New files ready"];
- *     Cleanup -> FileManager [label="9. Delete old files"];
- *     Cleanup -> CompactionMgr [label="10. Compaction complete"];
+ *     // Completion
+ *     MergeEngine -> OldSST [label="10. Mark old files"];
+ *     OldSST -> Cleanup [label="11. Delete old SSTs"];
+ *     Cleanup -> Cleanup [label="12. Update metadata"];
  * }
  * @enddot
- */
-
-/**
- * @section bloom_filter_detailed Bloom Filter Detailed Sequence
  *
- * Detailed sequence showing bloom filter operations
- * during SST file searches with mathematical details.
- */
-
-/**
+ * **Compaction Strategy:**
+ *
+ * - **Size-Tiered**: Merge SSTs of similar sizes
+ * - **Leveled**: Strict level-based organization
+ * - **Hybrid**: Combine size-tiered and leveled approaches
+ *
+ * **Level Selection Algorithm:**
+ *
+ * - **Score-Based**: Calculate compaction score for each level
+ * - **Size Ratio**: Consider relative sizes between levels
+ * - **Write Amplification**: Minimize total write volume
+ * - **Read Optimization**: Improve read performance
+ *
+ * **Merge Process:**
+ *
+ * - **Multi-Way Merge**: Combine multiple SST files simultaneously
+ * - **Duplicate Handling**: Keep newest version, remove old ones
+ * - **Bloom Filter Rebuilding**: Create new bloom filters for merged data
+ * - **Index Rebuilding**: Generate new sparse indexes
+ *
+ * **Space Amplification:**
+ *
+ * - **Temporary Space**: Additional space needed during compaction
+ * - **Garbage Collection**: Remove obsolete versions
+ * - **Compression**: Optional compression to reduce space
+ * - **Cleanup**: Atomic replacement of old files with new ones
+ *
+ * ## Cache Operations with LRU-K
+ *
+ * Detailed sequence showing LRU-K cache operations including
+ * access tracking, promotion logic, and eviction decisions.
+ *
  * @dot
- * digraph BLOOM_FILTER_DETAILED_SEQUENCE {
+ * digraph LRU_K_CACHE_SEQUENCE {
  *     rankdir=TB;
  *     node [shape=box, style=rounded];
  *
  *     // Actors
- *     Search [shape=ellipse, fillcolor=lightblue, style=filled, label="SST Search"];
- *     SSTManager [shape=box, fillcolor=lightgreen, style=filled, label="SST Manager"];
- *     MetaData [shape=box, fillcolor=yellow, style=filled, label="SST Metadata"];
- *     BloomFilter [shape=diamond, fillcolor=orange, style=filled, label="Bloom Filter"];
- *     HashFunctions [shape=box, fillcolor=lightcyan, style=filled, label="Hash Functions"];
- *     BitArray [shape=box, fillcolor=pink, style=filled, label="Bit Array"];
- *     SSTFile [shape=box, fillcolor=lightgray, style=filled, label="SST File"];
- *     Result [shape=ellipse, fillcolor=purple, style=filled, label="Result"];
+ *     Request [shape=ellipse, fillcolor=lightblue, style=filled, label="Cache Request"];
+ *     CacheManager [shape=box, fillcolor=lightgreen, style=filled, label="Cache Manager"];
+ *     AccessCounter [shape=diamond, fillcolor=orange, style=filled, label="Access Counter"];
+ *     LRU_K_List [shape=box, fillcolor=yellow, style=filled, label="LRU-K List"];
+ *     Eviction [shape=diamond, fillcolor=pink, style=filled, label="Need Eviction?"];
+ *     Storage [shape=box, fillcolor=purple, style=filled, label="Storage"];
+ *     Promote [shape=diamond, fillcolor=brown, style=filled, label="Promote?"];
  *
- *     // Bloom filter check
- *     Search -> SSTManager [label="1. Search key in SSTs"];
- *     SSTManager -> MetaData [label="2. Get SST metadata"];
- *     MetaData -> BloomFilter [label="3. Check bloom filter"];
+ *     // Cache hit path
+ *     Request -> CacheManager [label="1. Get block"];
+ *     CacheManager -> AccessCounter [label="2. Check cache"];
+ *     AccessCounter -> LRU_K_List [label="3. Found (hit)"];
+ *     LRU_K_List -> AccessCounter [label="4. Increment counter"];
+ *     AccessCounter -> Promote [label="5. Check K threshold"];
+ *     Promote -> LRU_K_List [label="6. Promote in list", style=dashed];
+ *     AccessCounter -> Request [label="7. Return data"];
  *
- *     BloomFilter -> HashFunctions [label="4. Apply k hash functions"];
- *     HashFunctions -> BitArray [label="5. Check bit positions"];
- *
- *     BitArray -> Result [label="All bits set?"];
- *     Result -> SSTFile [label="May exist"];
- *     Result -> Search [label="Definitely not exist"];
- *
- *     SSTFile -> Result [label="6. Actual search"];
+ *     // Cache miss path (dashed)
+ *     AccessCounter -> Storage [label="8. Not found (miss)", style=dashed];
+ *     Storage -> CacheManager [label="9. Load from storage", style=dashed];
+ *     CacheManager -> Eviction [label="10. Check capacity", style=dashed];
+ *     Eviction -> LRU_K_List [label="11. Evict victim", style=dashed];
+ *     CacheManager -> AccessCounter [label="12. Insert new block", style=dashed];
+ *     AccessCounter -> Request [label="13. Return data", style=dashed];
  * }
  * @enddot
  *
- * **Mathematical Details:**
+ * **LRU-K Algorithm:**
  *
- * **Optimal Parameters:**
- * - **m** = number of bits in filter
- * - **k** = number of hash functions
- * - **n** = expected number of elements
- * - **p** = desired false positive probability
+ * - **K Parameter**: Number of accesses to consider (typically K=2)
+ * - **Access History**: Track last K access times for each block
+ * - **Backward Distance**: Time since K-th most recent access
+ * - **Promotion**: Move frequently accessed blocks to front
  *
- * **Formulas:**
- * - Optimal k = (m/n) * ln(2)
- * - m = -(n * ln(p)) / (ln(2)^2)
- * - False positive rate = (1 - e^(-kn/m))^k
- */
-
-/**
- * @section lru_k_detailed LRU-K Cache Detailed Sequence
+ * **Cache Hierarchy:**
  *
- * Detailed sequence showing LRU-K cache operations
- * with access counting, promotion, and eviction logic.
- */
-
-/**
+ * - **L1 Cache**: Hot data in memory
+ * - **L2 Cache**: Warm data with longer retention
+ * - **Cold Storage**: Infrequently accessed data on disk
+ * - **Prefetching**: Anticipate future access patterns
+ *
+ * **Eviction Policy:**
+ *
+ * - **Victim Selection**: Choose block with largest backward K-distance
+ * - **Correlated References**: Account for temporal locality
+ * - **Scan Resistance**: Prevent sequential scans from polluting cache
+ * - **Adaptive K**: Dynamically adjust K based on workload
+ *
+ * **Performance Metrics:**
+ *
+ * - **Hit Ratio**: Percentage of requests served from cache
+ * - **Miss Penalty**: Cost of loading data from slower storage
+ * - **Access Time**: Average time to serve a request
+ * - **Memory Overhead**: Additional memory for metadata
+ *
+ * ## System Recovery Sequence
+ *
+ * Detailed sequence showing system startup and recovery procedures
+ * including WAL replay and consistency checking.
+ *
  * @dot
- * digraph LRU_K_DETAILED_SEQUENCE {
+ * digraph RECOVERY_SEQUENCE {
  *     rankdir=TB;
  *     node [shape=box, style=rounded];
  *
  *     // Actors
- *     Access [shape=ellipse, fillcolor=lightblue, style=filled, label="Cache Access"];
- *     CacheMap [shape=box, fillcolor=lightgreen, style=filled, label="Cache Map"];
- *     AccessCounter [shape=diamond, fillcolor=yellow, style=filled, label="Access Count"];
- *     LessKList [shape=box, fillcolor=orange, style=filled, label="cache_list_less_k"];
- *     GreaterKList [shape=box, fillcolor=lightcyan, style=filled, label="cache_list_greater_k"];
- *     CapacityCheck [shape=diamond, fillcolor=pink, style=filled, label="Cache Full?"];
- *     Eviction [shape=box, fillcolor=red, style=filled, label="Evict LRU"];
+ *     Startup [shape=ellipse, fillcolor=lightblue, style=filled, label="System Startup"];
+ *     WALChecker [shape=diamond, fillcolor=lightgreen, style=filled, label="WAL Exists?"];
+ *     WALReader [shape=box, fillcolor=orange, style=filled, label="WAL Reader"];
+ *     RecordValidator [shape=diamond, fillcolor=yellow, style=filled, label="Valid Record?"];
+ *     MemTable [shape=box, fillcolor=pink, style=filled, label="MemTable"];
+ *     SSTChecker [shape=diamond, fillcolor=purple, style=filled, label="SST Files OK?"];
+ *     SSTLoader [shape=box, fillcolor=brown, style=filled, label="SST Loader"];
+ *     Consistency [shape=diamond, fillcolor=lightgray, style=filled, label="Consistency Check"];
+ *     Ready [shape=ellipse, fillcolor=lightcyan, style=filled, label="System Ready"];
  *
- *     // Cache hit
- *     Access -> CacheMap [label="1. Lookup block"];
- *     CacheMap -> AccessCounter [label="2. Increment count"];
+ *     // Recovery flow
+ *     Startup -> WALChecker [label="1. Check for WAL"];
+ *     WALChecker -> WALReader [label="2. WAL found"];
+ *     WALChecker -> SSTChecker [label="3. No WAL", style=dashed];
  *
- *     AccessCounter -> LessKList [label="Count < K"];
- *     LessKList -> LessKList [label="3. Move to front"];
+ *     // WAL replay
+ *     WALReader -> RecordValidator [label="4. Read record"];
+ *     RecordValidator -> MemTable [label="5. Valid record"];
+ *     MemTable -> WALReader [label="6. Continue", style=dashed];
+ *     RecordValidator -> WALReader [label="7. Skip invalid", style=dashed];
  *
- *     AccessCounter -> GreaterKList [label="Count == K"];
- *     GreaterKList -> GreaterKList [label="3. Promote & move to front"];
- *
- *     AccessCounter -> GreaterKList [label="Count > K"];
- *     GreaterKList -> GreaterKList [label="3. Move to front"];
- *
- *     // Cache miss
- *     Access -> CapacityCheck [label="Cache miss"];
- *     CapacityCheck -> Eviction [label="Cache full"];
- *     CapacityCheck -> CacheMap [label="Space available"];
- *
- *     Eviction -> LessKList [label="Evict from less_k"];
- *     Eviction -> GreaterKList [label="Evict from greater_k"];
+ *     // SST validation
+ *     SSTChecker -> SSTLoader [label="8. Load SST metadata"];
+ *     SSTLoader -> Consistency [label="9. Validate consistency"];
+ *     Consistency -> Ready [label="10. All checks passed"];
+ *     Consistency -> SSTLoader [label="11. Fix issues", style=dashed];
  * }
  * @enddot
  *
- * **LRU-K Algorithm Benefits:**
+ * **Recovery Phases:**
  *
- * 1. **Better Temporal Locality**: Considers access history, not just recency
- * 2. **Reduced Cache Pollution**: Prevents one-time accesses from evicting hot data
- * 3. **Adaptive Behavior**: Automatically adjusts to access patterns
- * 4. **Configurable Sensitivity**: K parameter controls history consideration
- */
-
-/**
- * @section summary_detailed Summary
+ * - **Phase 1: WAL Analysis**: Scan write-ahead log for incomplete transactions
+ * - **Phase 2: REDO**: Replay committed transactions from WAL
+ * - **Phase 3: UNDO**: Rollback incomplete transactions
+ * - **Phase 4: SST Validation**: Verify consistency of on-disk data
  *
- * This comprehensive sequence diagram documentation provides:
+ * **WAL Replay Process:**
  *
- * **Complete Operation Coverage:**
- * - PUT operations: From client request to persistent storage
- * - GET operations: Multi-level search with all optimizations
- * - Transactions: Full ACID lifecycle with MVCC
- * - Compaction: Background merging with level management
- * - Caching: LRU-K with access counting and promotion
- * - Bloom Filters: Probabilistic testing with mathematical foundations
+ * - **Log Scanning**: Read WAL records sequentially
+ * - **Transaction Reconstruction**: Rebuild transaction state
+ * - **Conflict Detection**: Identify conflicting operations
+ * - **Idempotency**: Ensure replay is idempotent
  *
- * **Visual Learning Benefits:**
- * - **15+ detailed sequence diagrams** showing every system interaction
- * - **Component relationships** clearly mapped with arrows and colors
- * - **Error handling paths** explicitly shown with dashed lines
- * - **Performance optimizations** highlighted in the flow
- * - **Mathematical details** integrated with operational sequences
+ * **Consistency Checking:**
  *
- * **Practical Applications:**
- * - **System Understanding**: Visual representation of complex interactions
- * - **Debugging Guide**: Reference for tracing operation flows
- * - **Performance Analysis**: Identify bottlenecks and optimization points
- * - **Code Review**: Validate implementation against design
- * - **Training Material**: Comprehensive reference for new developers
+ * - **SST Integrity**: Verify SST file checksums and metadata
+ * - **Index Consistency**: Check sparse index correctness
+ * - **Bloom Filter Validation**: Verify bloom filter accuracy
+ * - **Cross-Level Consistency**: Ensure level relationships are valid
  *
- * These sequence diagrams transform abstract architectural concepts into
- * concrete, visual representations that make TinyLSM's sophisticated
- * storage engine architecture accessible and understandable.
+ * **Error Recovery:**
+ *
+ * - **Corrupted WAL**: Skip corrupted sections and recover what possible
+ * - **Missing SST**: Rebuild from other levels or WAL
+ * - **Inconsistent State**: Rollback to last consistent checkpoint
+ * - **Partial Recovery**: Start with degraded functionality if necessary
  */
