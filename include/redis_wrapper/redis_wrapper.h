@@ -23,14 +23,6 @@ class RedisWrapper {
   void clear();
   void flushall();
 
-  bool expire_hash_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
-  bool expire_set_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
-  bool expire_zset_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
-  bool expire_list_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
-
-  std::string get_zset_key_score(const std::string& key, const std::string& score);
-  std::string get_zset_key_elem(const std::string& key, const std::string& elem);
-
   // ************************* Redis Command Parser *************************
   // 基础操作
   std::string set(std::vector<std::string>& args);
@@ -106,5 +98,17 @@ class RedisWrapper {
   std::string redis_sismember(const std::string& key, const std::string& member);
   std::string redis_scard(const std::string& key);
   std::string redis_smembers(const std::string& key);
+
+  // ************************* Redis Helper Functions *************************
+  bool expire_hash_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
+  bool expire_set_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
+  bool expire_zset_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
+  bool expire_list_clean(const std::string& key, std::shared_lock<std::shared_mutex>& rlock);
+
+  std::string get_zset_key_score(const std::string& key, const std::string& score);
+  std::string get_zset_key_elem(const std::string& key, const std::string& elem);
+
+  std::vector<std::string> split(const std::string& str, char delimiter);
+  std::string join(const std::vector<std::string>& elements, char delimiter);
 };
 }  // namespace tiny_lsm

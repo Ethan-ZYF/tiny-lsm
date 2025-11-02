@@ -60,6 +60,29 @@ std::string get_hash_value_from_fields(const std::vector<std::string>& fields) {
   return out;
 }
 
+std::vector<std::string> RedisWrapper::split(const std::string& str, char delimiter) {
+  std::vector<std::string> tokens;
+  std::istringstream iss(str);
+  std::string token;
+  while (std::getline(iss, token, delimiter)) {
+    if (!token.empty()) {
+      tokens.push_back(token);
+    }
+  }
+  return tokens;
+}
+
+std::string RedisWrapper::join(const std::vector<std::string>& elements, char delimiter) {
+  std::ostringstream oss;
+  for (size_t i = 0; i < elements.size(); ++i) {
+    if (i > 0) {
+      oss << delimiter;
+    }
+    oss << elements[i];
+  }
+  return oss.str();
+}
+
 // ************************ Redis Helper Func *************************
 inline std::string get_hash_field_key(const std::string& key, const std::string& field) {
   return TomlConfig::getInstance().getRedisFieldPrefix() + key + "_" + field;
@@ -493,7 +516,6 @@ std::string RedisWrapper::redis_get(std::string& key) {
 }
 
 std::string RedisWrapper::redis_ttl(std::string& key) {
-  // TODO: Lab 6.1 获取一个`key`的剩余过期时间
   // ? 返回值的格式, 你需要查询 RESP 官方文档或者问 LLM
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁线判断是否过期
   auto expire_key = get_expire_key(key);
@@ -520,7 +542,6 @@ std::string RedisWrapper::redis_ttl(std::string& key) {
 std::string RedisWrapper::redis_hset_batch(const std::string& key,
                                            std::vector<std::pair<std::string, std::string>>& field_value_pairs) {
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);
-  // TODO: Lab 6.2 批量设置一个哈希类型的`key`的多个字段值
   bool expired = expire_hash_clean(key, rlock);
   if (!expired) {
     // 如果没有过期的话, expire_hash_clean 不会升级读锁, 这里需要手动解锁
@@ -630,218 +651,175 @@ std::string RedisWrapper::redis_hkeys(const std::string& key) {
   }
   return result;
 }
-
 // 链表操作
 std::string RedisWrapper::redis_lpush(const std::string& key, const std::string& value) {
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
-  bool is_expired = expire_list_clean(key, rlock);
-  if (!is_expired)
-    rlock.unlock();
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
+  bool is_expire = expire_list_clean(key, rlock);
 
-  std::unique_lock<std::shared_mutex> lock(redis_mtx);
-  auto cur = lsm->get(key);
-  char sep = TomlConfig::getInstance().getRedisListSeparator();
-  std::vector<std::string> elems;
-  if (cur.has_value() && !cur->empty()) {
-    // split
-    std::string s = cur.value();
-    size_t start = 0;
-    while (start <= s.size()) {
-      size_t pos = s.find(sep, start);
-      if (pos == std::string::npos) {
-        elems.emplace_back(s.substr(start));
-        break;
-      }
-      elems.emplace_back(s.substr(start, pos - start));
-      start = pos + 1;
-    }
+  if (!is_expire) {
+    // 如果过期了, 会执行清理操作, expire_list_clean 会升级读锁
+    // 没有过期的话, 读锁仍然存在, 需要手动释放
+    rlock.unlock();
   }
-  // push front
-  elems.insert(elems.begin(), value);
-  // join
-  std::string out;
-  for (size_t i = 0; i < elems.size(); ++i) {
-    out += elems[i];
-    if (i + 1 < elems.size())
-      out.push_back(sep);
+  std::unique_lock<std::shared_mutex> lock(redis_mtx);  // 写锁
+
+  auto list_opt = lsm->get(key);
+  std::string list_value = list_opt.value_or("");
+  if (!list_value.empty()) {
+    list_value = value + TomlConfig::getInstance().getRedisListSeparator() + list_value;
+  } else {
+    list_value = value;
   }
-  lsm->put(key, out);
-  return ":" + std::to_string(elems.size()) + "\r\n";
+
+  lsm->put(key, list_value);
+  return ":" + std::to_string(split(list_value, TomlConfig::getInstance().getRedisListSeparator()).size()) + "\r\n";
 }
 
 std::string RedisWrapper::redis_rpush(const std::string& key, const std::string& value) {
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
-  bool is_expired = expire_list_clean(key, rlock);
-  if (!is_expired)
-    rlock.unlock();
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
+  bool is_expire = expire_list_clean(key, rlock);
 
-  std::unique_lock<std::shared_mutex> lock(redis_mtx);
-  auto cur = lsm->get(key);
-  char sep = TomlConfig::getInstance().getRedisListSeparator();
-  std::vector<std::string> elems;
-  if (cur.has_value() && !(*cur).empty()) {
-    std::string s = *cur;
-    size_t start = 0;
-    while (start <= s.size()) {
-      size_t pos = s.find(sep, start);
-      if (pos == std::string::npos) {
-        elems.emplace_back(s.substr(start));
-        break;
-      }
-      elems.emplace_back(s.substr(start, pos - start));
-      start = pos + 1;
-    }
+  if (!is_expire) {
+    // 如果过期了, 会执行清理操作, expire_list_clean 会升级读锁
+    // 没有过期的话, 读锁仍然存在, 需要手动释放
+    rlock.unlock();
   }
-  // push back
-  elems.emplace_back(value);
-  // join
-  std::string out;
-  for (size_t i = 0; i < elems.size(); ++i) {
-    out += elems[i];
-    if (i + 1 < elems.size())
-      out.push_back(sep);
+
+  std::unique_lock<std::shared_mutex> lock(redis_mtx);  // 写锁
+
+  auto list_opt = lsm->get(key);
+  std::string list_value = list_opt.value_or("");
+  if (!list_value.empty()) {
+    list_value = list_value + TomlConfig::getInstance().getRedisListSeparator() + value;
+  } else {
+    list_value = value;
   }
-  lsm->put(key, out);
-  return ":" + std::to_string(elems.size()) + "\r\n";
+
+  lsm->put(key, list_value);
+  return ":" + std::to_string(split(list_value, TomlConfig::getInstance().getRedisListSeparator()).size()) + "\r\n";
 }
 
 std::string RedisWrapper::redis_lpop(const std::string& key) {
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
-  bool is_expired = expire_list_clean(key, rlock);
-  if (is_expired)
-    return "$-1\r\n";
-  rlock.unlock();
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
+  bool is_expire = expire_list_clean(key, rlock);
 
-  std::unique_lock<std::shared_mutex> lock(redis_mtx);
-  auto cur = lsm->get(key);
-  if (!cur.has_value() || (*cur).empty())
+  if (is_expire) {
     return "$-1\r\n";
-  char sep = TomlConfig::getInstance().getRedisListSeparator();
-  std::string s = *cur;
-  // extract first element
-  size_t pos = s.find(sep);
-  std::string first;
-  std::string rest;
-  if (pos == std::string::npos) {
-    first = s;
-    rest = "";
-  } else {
-    first = s.substr(0, pos);
-    rest = s.substr(pos + 1);
   }
-  if (rest.empty()) {
+
+  // 没过期的情况, 需要手动释放读锁
+  rlock.unlock();                                       // 升级锁
+  std::unique_lock<std::shared_mutex> lock(redis_mtx);  // 写锁
+
+  auto list_opt = lsm->get(key);
+  if (!list_opt.has_value()) {
+    return "$-1\r\n";  // 表示链表不存在
+  }
+
+  std::vector<std::string> elements = split(list_opt.value(), TomlConfig::getInstance().getRedisListSeparator());
+  if (elements.empty()) {
+    return "$-1\r\n";  // 表示链表为空
+  }
+
+  std::string value = elements.front();
+  elements.erase(elements.begin());
+
+  if (elements.empty()) {
     lsm->remove(key);
   } else {
-    lsm->put(key, rest);
+    lsm->put(key, join(elements, TomlConfig::getInstance().getRedisListSeparator()));
   }
-  return "$" + std::to_string(first.size()) + "\r\n" + first + "\r\n";
+  return "$" + std::to_string(value.size()) + "\r\n" + value + "\r\n";
 }
 
 std::string RedisWrapper::redis_rpop(const std::string& key) {
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
-  bool is_expired = expire_list_clean(key, rlock);
-  if (is_expired)
-    return "$-1\r\n";
-  rlock.unlock();
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
+  bool is_expire = expire_list_clean(key, rlock);
 
-  std::unique_lock<std::shared_mutex> lock(redis_mtx);
-  auto cur = lsm->get(key);
-  if (!cur.has_value() || (*cur).empty())
+  if (is_expire) {
     return "$-1\r\n";
-  char sep = TomlConfig::getInstance().getRedisListSeparator();
-  std::string s = *cur;
-  size_t pos = s.rfind(sep);
-  std::string last;
-  std::string rest;
-  if (pos == std::string::npos) {
-    last = s;
-    rest = "";
-  } else {
-    last = s.substr(pos + 1);
-    rest = s.substr(0, pos);
   }
-  if (rest.empty()) {
+
+  // 没过期的情况, 需要手动释放读锁
+  rlock.unlock();                                       // 升级锁
+  std::unique_lock<std::shared_mutex> lock(redis_mtx);  // 写锁
+
+  auto list_opt = lsm->get(key);
+  if (!list_opt.has_value()) {
+    return "$-1\r\n";  // 表示链表不存在
+  }
+
+  std::vector<std::string> elements = split(list_opt.value(), TomlConfig::getInstance().getRedisListSeparator());
+  if (elements.empty()) {
+    return "$-1\r\n";  // 表示链表为空
+  }
+
+  std::string value = elements.back();
+  elements.pop_back();
+
+  if (elements.empty()) {
     lsm->remove(key);
   } else {
-    lsm->put(key, rest);
+    lsm->put(key, join(elements, TomlConfig::getInstance().getRedisListSeparator()));
   }
-  return "$" + std::to_string(last.size()) + "\r\n" + last + "\r\n";
+  return "$" + std::to_string(value.size()) + "\r\n" + value + "\r\n";
 }
 
 std::string RedisWrapper::redis_llen(const std::string& key) {
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
   bool is_expired = expire_list_clean(key, rlock);
-  if (is_expired)
-    return ":0\r\n";
-  rlock.unlock();
 
-  auto cur = lsm->get(key);
-  if (!cur.has_value() || (*cur).empty())
+  if (is_expired) {
     return ":0\r\n";
-  char sep = TomlConfig::getInstance().getRedisListSeparator();
-  std::string s = *cur;
-  int count = 0;
-  size_t start = 0;
-  while (start <= s.size()) {
-    size_t pos = s.find(sep, start);
-    if (pos == std::string::npos) {
-      if (start < s.size())
-        count++;
-      break;
-    }
-    count++;
-    start = pos + 1;
   }
-  return ":" + std::to_string(count) + "\r\n";
+
+  auto list_opt = lsm->get(key);
+  if (!list_opt.has_value()) {
+    return ":0\r\n";  // 表示链表不存在
+  }
+
+  std::vector<std::string> elements = split(list_opt.value(), TomlConfig::getInstance().getRedisListSeparator());
+  return ":" + std::to_string(elements.size()) + "\r\n";
 }
 
 std::string RedisWrapper::redis_lrange(const std::string& key, int start, int stop) {
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
-  bool is_expired = expire_list_clean(key, rlock);
-  if (is_expired)
-    return "*0\r\n";
-  rlock.unlock();
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
+  bool is_expire = expire_list_clean(key, rlock);
 
-  auto cur = lsm->get(key);
-  if (!cur.has_value() || (*cur).empty())
+  if (is_expire) {
     return "*0\r\n";
-  char sep = TomlConfig::getInstance().getRedisListSeparator();
-  std::string s = *cur;
-  std::vector<std::string> elems;
-  size_t startp = 0;
-  while (startp <= s.size()) {
-    size_t pos = s.find(sep, startp);
-    if (pos == std::string::npos) {
-      elems.emplace_back(s.substr(startp));
-      break;
-    }
-    elems.emplace_back(s.substr(startp, pos - startp));
-    startp = pos + 1;
   }
 
-  int n = (int)elems.size();
+  auto list_opt = lsm->get(key);
+  if (!list_opt.has_value()) {
+    return "*0\r\n";  // 表示链表不存在
+  }
+
+  std::vector<std::string> elements = split(list_opt.value(), TomlConfig::getInstance().getRedisListSeparator());
+  if (elements.empty()) {
+    return "*0\r\n";  // 表示链表为空
+  }
+
   if (start < 0)
-    start += n;
+    start += elements.size();
   if (stop < 0)
-    stop += n;
+    stop += elements.size();
   if (start < 0)
     start = 0;
-  if (stop >= n)
-    stop = n - 1;
+  if (stop >= elements.size())
+    stop = elements.size() - 1;
   if (start > stop)
     return "*0\r\n";
 
   std::ostringstream oss;
   oss << "*" << (stop - start + 1) << "\r\n";
   for (int i = start; i <= stop; ++i) {
-    oss << "$" << elems[i].size() << "\r\n" << elems[i] << "\r\n";
+    oss << "$" << elements[i].size() << "\r\n" << elements[i] << "\r\n";
   }
   return oss.str();
 }
 
 std::string RedisWrapper::redis_zadd(std::vector<std::string>& args) {
-  // TODO: Lab 6.4 如果有序集合不存在则新建，添加一个元素到有序集合中
-  // ? 返回值的格式, 你需要查询 RESP 官方文档或者问 LLM
   std::string key = args[1];
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
   bool is_expired = expire_zset_clean(key, rlock);
@@ -895,7 +873,6 @@ std::string RedisWrapper::redis_zadd(std::vector<std::string>& args) {
 }
 
 std::string RedisWrapper::redis_zrem(std::vector<std::string>& args) {
-  // TODO: Lab 6.4 删除有序集合中的元素
   std::string key = args[1];
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
   bool is_expired = expire_zset_clean(key, rlock);
@@ -1092,7 +1069,6 @@ std::string RedisWrapper::redis_zrank(const std::string& key, const std::string&
 }
 
 std::string RedisWrapper::redis_sadd(std::vector<std::string>& args) {
-  // TODO: Lab 6.3 如果集合不存在则新建，添加一个元素到集合中
   // ? 返回值的格式, 你需要查询 RESP 官方文档或者问 LLM
 
   std::string key = args[1];
@@ -1130,7 +1106,6 @@ std::string RedisWrapper::redis_sadd(std::vector<std::string>& args) {
 }
 
 std::string RedisWrapper::redis_srem(std::vector<std::string>& args) {
-  // TODO: Lab 6.3 删除集合中的元素
   int removed_count = 0;
 
   std::string key = args[1];
@@ -1174,7 +1149,6 @@ std::string RedisWrapper::redis_srem(std::vector<std::string>& args) {
 }
 
 std::string RedisWrapper::redis_sismember(const std::string& key, const std::string& member) {
-  // TODO: Lab 6.3 判断集合中是否存在某个元素
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);
   std::string member_key = get_set_member_key(key, member);
   auto value = this->lsm->get(member_key);
@@ -1185,7 +1159,6 @@ std::string RedisWrapper::redis_sismember(const std::string& key, const std::str
 }
 
 std::string RedisWrapper::redis_scard(const std::string& key) {
-  // TODO: Lab 6.3 获取集合的元素个数
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);
   auto value = this->lsm->get(key);
   if (value.has_value()) {

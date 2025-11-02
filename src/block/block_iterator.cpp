@@ -38,8 +38,6 @@ BlockIterator::pointer BlockIterator::operator->() const {
 }
 
 BlockIterator& BlockIterator::operator++() {
-  // TODO: Lab3.2 ++ 重载
-  // ? 在后续的Lab实现事务后，你可能需要对这个函数进行返修
   if (block && current_index < block->size()) {
     auto prev_idx = current_index;
     auto prev_offset = block->get_offset_at(prev_idx);
@@ -65,7 +63,6 @@ BlockIterator& BlockIterator::operator++() {
 }
 
 bool BlockIterator::operator==(const BlockIterator& other) const {
-  // TODO: Lab3.2 == 重载
   if (block == nullptr && other.block == nullptr) {
     return true;
   }
@@ -76,12 +73,10 @@ bool BlockIterator::operator==(const BlockIterator& other) const {
 }
 
 bool BlockIterator::operator!=(const BlockIterator& other) const {
-  // TODO: Lab3.2 != 重载
   return !(*this == other);
 }
 
 BlockIterator::value_type BlockIterator::operator*() const {
-  // TODO: Lab3.2 * 重载
   update_current();
   if (cached_value.has_value()) {
     return *cached_value;
@@ -95,9 +90,6 @@ bool BlockIterator::is_end() {
 }
 
 void BlockIterator::update_current() const {
-  // TODO: Lab3.2 更新当前指针
-  // ? 该函数是可选的实现, 你可以采用自己的其他方案实现->, 而不是使用
-  // ? cached_value 来缓存当前指针
   if (block && current_index < block->size()) {
     size_t offset = block->get_offset_at(current_index);
     cached_value = std::make_pair(block->get_key_at(offset), block->get_value_at(offset));
@@ -107,9 +99,6 @@ void BlockIterator::update_current() const {
 }
 
 void BlockIterator::skip_by_tranc_id() {
-  // TODO: Lab3.2 * 跳过事务ID
-  // ? 只是进行标记以供你在后续Lab实现事务功能后修改
-  // ? 现在你不需要考虑这个函数
   if (block && tranc_id_ != 0) {
     while (current_index < block->size()) {
       size_t offset = block->get_offset_at(current_index);

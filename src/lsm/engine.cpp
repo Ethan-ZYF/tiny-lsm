@@ -691,7 +691,6 @@ void LSMEngine::full_compact(size_t src_level) {
 
 std::vector<std::shared_ptr<SST>> LSMEngine::full_l0_l1_compact(std::vector<size_t>& l0_ids,
                                                                 std::vector<size_t>& l1_ids) {
-  // TODO: 这里需要补全的是对已经完成事务的删除
   std::vector<SstIterator> l0_iters;
   std::vector<std::shared_ptr<SST>> l1_ssts;
 
@@ -719,7 +718,6 @@ std::vector<std::shared_ptr<SST>> LSMEngine::full_l0_l1_compact(std::vector<size
 
 std::vector<std::shared_ptr<SST>> LSMEngine::full_common_compact(std::vector<size_t>& lx_ids,
                                                                  std::vector<size_t>& ly_ids, size_t level_y) {
-  // TODO 需要补全已完成事务的滤除
   std::vector<std::shared_ptr<SST>> lx_iters;
   std::vector<std::shared_ptr<SST>> ly_iters;
 
@@ -736,16 +734,11 @@ std::vector<std::shared_ptr<SST>> LSMEngine::full_common_compact(std::vector<siz
 
   TwoMergeIterator lx_ly_begin(old_lx_begin_ptr, old_ly_begin_ptr, 0);
 
-  // TODO:如果目标 level 的下一级 level+1 不存在, 则为底层的level,
-  // 可以清理掉删除标记
-
   return gen_sst_from_iter(lx_ly_begin, LSMEngine::get_sst_size(level_y), level_y);
 }
 
 std::vector<std::shared_ptr<SST>> LSMEngine::gen_sst_from_iter(BaseIterator& iter, size_t target_sst_size,
                                                                size_t target_level) {
-  // TODO: 这里需要补全的是对已经完成事务的删除
-
   std::vector<std::shared_ptr<SST>> new_ssts;
   auto new_sst_builder = SSTBuilder(TomlConfig::getInstance().getLsmBlockSize(), true);
   while (iter.is_valid() && !iter.is_end()) {
