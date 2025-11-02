@@ -490,8 +490,17 @@ std::string RedisWrapper::redis_set(std::string& key, std::string& value) {
 
 std::string RedisWrapper::redis_get(std::string& key) {
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁线判断是否过期
+
+  // Fast path: try to get value first (most common case)
+  auto value = this->lsm->get(key);
+  if (!value.has_value()) {
+    return "$-1\r\n";  // 键不存在
+  }
+
+  // Only check expiration if key exists
   auto expire_key = get_expire_key(key);
   auto expire_value = this->lsm->get(expire_key);
+
   if (expire_value.has_value()) {
     auto now = std::chrono::system_clock::now();
     auto now_time = std::chrono::system_clock::to_time_t(now);
@@ -502,17 +511,9 @@ std::string RedisWrapper::redis_get(std::string& key) {
       this->lsm->remove(expire_key);
       return "$-1\r\n";  // 表示键不存在
     }
-    auto value = this->lsm->get(key);
-    if (value.has_value()) {
-      return "$" + std::to_string(value->size()) + "\r\n" + value.value() + "\r\n";
-    }
-  } else {
-    auto value = this->lsm->get(key);
-    if (value.has_value()) {
-      return "$" + std::to_string(value->size()) + "\r\n" + value.value() + "\r\n";
-    }
   }
-  return "$-1\r\n";  // 表示键不存在
+
+  return "$" + std::to_string(value->size()) + "\r\n" + value.value() + "\r\n";
 }
 
 std::string RedisWrapper::redis_ttl(std::string& key) {
@@ -544,21 +545,25 @@ std::string RedisWrapper::redis_hset_batch(const std::string& key,
   std::shared_lock<std::shared_mutex> rlock(redis_mtx);
   bool expired = expire_hash_clean(key, rlock);
   if (!expired) {
-    // 如果没有过期的话, expire_hash_clean 不会升级读锁, 这里需要手动解锁
     rlock.unlock();
   }
   std::unique_lock<std::shared_mutex> wlock(redis_mtx);  // 写锁
+
+  // Pre-allocate vectors for better performance
+  std::vector<std::pair<std::string, std::string>> put_kvs;
+  put_kvs.reserve(field_value_pairs.size() * 2 + 1);  // field keys + main key
+
   // 获取现有字段列表
   auto field_list_opt = lsm->get(key);
   std::vector<std::string> field_list = get_fields_from_hash_value(field_list_opt);
-
-  int added_count = 0;
   std::unordered_set<std::string> existing_fields(field_list.begin(), field_list.end());
 
-  // 批量处理字段
+  int added_count = 0;
+
+  // 批量处理字段 - collect all operations first
   for (const auto& [field, value] : field_value_pairs) {
     std::string field_key = get_hash_field_key(key, field);
-    lsm->put(field_key, value);
+    put_kvs.emplace_back(field_key, value);
 
     if (!existing_fields.count(field)) {
       field_list.push_back(field);
@@ -568,7 +573,10 @@ std::string RedisWrapper::redis_hset_batch(const std::string& key,
   }
 
   // 更新字段列表
-  lsm->put(key, get_hash_value_from_fields(field_list));
+  put_kvs.emplace_back(key, get_hash_value_from_fields(field_list));
+
+  // Execute all operations in batch
+  lsm->put_batch(put_kvs);
   return ":" + std::to_string(added_count) + "\r\n";
 }
 
@@ -855,53 +863,62 @@ std::string RedisWrapper::redis_lrange(const std::string& key, int start, int st
 
 std::string RedisWrapper::redis_zadd(std::vector<std::string>& args) {
   std::string key = args[1];
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
   bool is_expired = expire_zset_clean(key, rlock);
 
   if (!is_expired) {
-    // 如果过期了, 会执行清理操作, expire_hash_clean 会升级读锁
-    // 这次操作还会继续, 因为相当于新建
-    // 没有过期过期, 需要手动释放读锁
     rlock.unlock();
   }
   std::unique_lock<std::shared_mutex> lock(redis_mtx);  // 写锁
 
   std::vector<std::pair<std::string, std::string>> put_kvs;
-  std::vector<std::string> del_keys;
+  std::vector<std::string> remove_keys;
 
-  auto value = get_zset_key_prefix(key);  // 直接将 前缀 作为 value
-  if (!lsm->get(value).has_value()) {
-    // 如果不存在, 需要新建
-    put_kvs.emplace_back(key, value);
+  // Pre-check if zset exists
+  auto zset_prefix = get_zset_key_prefix(key);
+  if (!lsm->get(zset_prefix).has_value()) {
+    put_kvs.emplace_back(zset_prefix, "1");  // Mark zset as existing
   }
 
-  std::vector<std::string> remove_keys;
+  // Pre-check existing elements in batch
+  std::vector<std::string> elem_keys;
+  for (size_t i = 2; i < args.size(); i += 2) {
+    elem_keys.push_back(get_zset_key_elem(key, args[i + 1]));
+  }
+
+  auto existing_elems = lsm->get_batch(elem_keys);
+
   int added_count = 0;
+  size_t elem_idx = 0;
   for (size_t i = 2; i < args.size(); i += 2) {
     std::string score = args[i];
     std::string elem = args[i + 1];
     std::string key_score = get_zset_key_score(key, score);
-    std::string key_elem = get_zset_key_elem(key, elem);
+    std::string key_elem = elem_keys[elem_idx++];
 
-    auto query_elem = lsm->get(key_elem);
+    auto query_elem = existing_elems[elem_idx - 1].second;
 
     if (query_elem.has_value()) {
-      // 将以前的旧记录删除
       std::string original_score = query_elem.value();
       if (original_score == score) {
-        // 不需要更新score
-        continue;
+        continue;  // No update needed
       }
-      // 需要移除旧 score
+      // Remove old score mapping
       std::string original_key_score = get_zset_key_score(key, original_score);
       remove_keys.push_back(original_key_score);
     }
+
     put_kvs.emplace_back(key_score, elem);
     put_kvs.emplace_back(key_elem, score);
     added_count++;
   }
-  lsm->remove_batch(del_keys);
-  lsm->put_batch(put_kvs);
+
+  if (!remove_keys.empty()) {
+    lsm->remove_batch(remove_keys);
+  }
+  if (!put_kvs.empty()) {
+    lsm->put_batch(put_kvs);
+  }
 
   return ":" + std::to_string(added_count) + "\r\n";
 }
@@ -1103,40 +1120,54 @@ std::string RedisWrapper::redis_zrank(const std::string& key, const std::string&
 }
 
 std::string RedisWrapper::redis_sadd(std::vector<std::string>& args) {
-  // ? 返回值的格式, 你需要查询 RESP 官方文档或者问 LLM
-
   std::string key = args[1];
-  std::shared_lock<std::shared_mutex> rlock(redis_mtx);  // 读锁
+  std::shared_lock<std::shared_mutex> rlock(redis_mtx);
   bool is_expired = expire_set_clean(key, rlock);
 
   if (!is_expired) {
     rlock.unlock();
   }
 
-  std::vector<std::pair<std::string, std::string>> put_kvs;
-
   std::unique_lock<std::shared_mutex> lock(redis_mtx);  // 写锁
 
+  // Pre-check existing members in batch
+  std::vector<std::string> member_keys;
+  member_keys.reserve(args.size() - 2);
   for (size_t i = 2; i < args.size(); ++i) {
-    std::string member = args[i];
-    std::string member_key = get_set_member_key(key, member);
+    member_keys.push_back(get_set_member_key(key, args[i]));
+  }
 
-    if (!lsm->get(member_key).has_value()) {
-      put_kvs.emplace_back(member_key, get_set_member_value());
+  // Batch check existing members
+  auto existing_results = lsm->get_batch(member_keys);
+
+  std::vector<std::pair<std::string, std::string>> put_kvs;
+  put_kvs.reserve(args.size() - 1);  // Conservative estimate
+
+  int added_count = 0;
+  for (size_t i = 2; i < args.size(); ++i) {
+    if (!existing_results[i-2].second.has_value()) {  // Member doesn't exist
+      put_kvs.emplace_back(member_keys[i-2], get_set_member_value());
+      added_count++;
     }
   }
 
   // 更新集合大小
   auto key_query = lsm->get(key);
-  int set_size = put_kvs.size();
+  int set_size = added_count;
   if (key_query.has_value()) {
-    auto prev_size = std::stoi(key_query.value());
-    set_size += prev_size;
+    try {
+      auto prev_size = std::stoi(key_query.value());
+      set_size += prev_size;
+    } catch (...) {
+      // Handle malformed size
+    }
   }
   put_kvs.emplace_back(key, std::to_string(set_size));
 
-  lsm->put_batch(put_kvs);
-  return ":" + std::to_string(put_kvs.size() - 1) + "\r\n";
+  if (!put_kvs.empty()) {
+    lsm->put_batch(put_kvs);
+  }
+  return ":" + std::to_string(added_count) + "\r\n";
 }
 
 std::string RedisWrapper::redis_srem(std::vector<std::string>& args) {
