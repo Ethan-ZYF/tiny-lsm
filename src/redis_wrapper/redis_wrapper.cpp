@@ -665,8 +665,19 @@ std::string RedisWrapper::redis_lpush(const std::string& key, const std::string&
 
   auto list_opt = lsm->get(key);
   std::string list_value = list_opt.value_or("");
+
+  // Validate and clean existing data - remove trailing separators
   if (!list_value.empty()) {
-    list_value = value + TomlConfig::getInstance().getRedisListSeparator() + list_value;
+    // Remove trailing separators to prevent data corruption
+    while (!list_value.empty() && list_value.back() == TomlConfig::getInstance().getRedisListSeparator()) {
+      list_value.pop_back();
+    }
+
+    if (!list_value.empty()) {
+      list_value = value + TomlConfig::getInstance().getRedisListSeparator() + list_value;
+    } else {
+      list_value = value;
+    }
   } else {
     list_value = value;
   }
@@ -689,8 +700,19 @@ std::string RedisWrapper::redis_rpush(const std::string& key, const std::string&
 
   auto list_opt = lsm->get(key);
   std::string list_value = list_opt.value_or("");
+
+  // Validate and clean existing data - remove trailing separators
   if (!list_value.empty()) {
-    list_value = list_value + TomlConfig::getInstance().getRedisListSeparator() + value;
+    // Remove trailing separators to prevent data corruption
+    while (!list_value.empty() && list_value.back() == TomlConfig::getInstance().getRedisListSeparator()) {
+      list_value.pop_back();
+    }
+
+    if (!list_value.empty()) {
+      list_value = list_value + TomlConfig::getInstance().getRedisListSeparator() + value;
+    } else {
+      list_value = value;
+    }
   } else {
     list_value = value;
   }
@@ -778,7 +800,13 @@ std::string RedisWrapper::redis_llen(const std::string& key) {
     return ":0\r\n";  // 表示链表不存在
   }
 
-  std::vector<std::string> elements = split(list_opt.value(), TomlConfig::getInstance().getRedisListSeparator());
+  // Clean the data by removing trailing separators before splitting
+  std::string clean_data = list_opt.value();
+  while (!clean_data.empty() && clean_data.back() == TomlConfig::getInstance().getRedisListSeparator()) {
+    clean_data.pop_back();
+  }
+
+  std::vector<std::string> elements = split(clean_data, TomlConfig::getInstance().getRedisListSeparator());
   return ":" + std::to_string(elements.size()) + "\r\n";
 }
 
@@ -795,7 +823,13 @@ std::string RedisWrapper::redis_lrange(const std::string& key, int start, int st
     return "*0\r\n";  // 表示链表不存在
   }
 
-  std::vector<std::string> elements = split(list_opt.value(), TomlConfig::getInstance().getRedisListSeparator());
+  // Clean the data by removing trailing separators before splitting
+  std::string clean_data = list_opt.value();
+  while (!clean_data.empty() && clean_data.back() == TomlConfig::getInstance().getRedisListSeparator()) {
+    clean_data.pop_back();
+  }
+
+  std::vector<std::string> elements = split(clean_data, TomlConfig::getInstance().getRedisListSeparator());
   if (elements.empty()) {
     return "*0\r\n";  // 表示链表为空
   }
