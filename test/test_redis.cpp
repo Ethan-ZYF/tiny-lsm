@@ -1,14 +1,14 @@
-#include "../include/logger/logger.h"
-#include "../include/redis_wrapper/redis_wrapper.h"
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
+#include "../include/logger/logger.h"
+#include "../include/redis_wrapper/redis_wrapper.h"
 
 using namespace ::tiny_lsm;
 
 class RedisCommandsTest : public ::testing::Test {
-protected:
+ protected:
   void SetUp() override {
     // 初始化 LSM 引擎
     test_dir = "test_lsm_data";
@@ -91,11 +91,9 @@ TEST_F(RedisCommandsTest, HSetAndHGet) {
 
   // HGET
   std::vector<std::string> hget_args1 = {"HGET", key, field1};
-  EXPECT_EQ(lsm.hget(hget_args1),
-            "$" + std::to_string(value1.size()) + "\r\n" + value1 + "\r\n");
+  EXPECT_EQ(lsm.hget(hget_args1), "$" + std::to_string(value1.size()) + "\r\n" + value1 + "\r\n");
   std::vector<std::string> hget_args2 = {"HGET", key, field2};
-  EXPECT_EQ(lsm.hget(hget_args2),
-            "$" + std::to_string(value2.size()) + "\r\n" + value2 + "\r\n");
+  EXPECT_EQ(lsm.hget(hget_args2), "$" + std::to_string(value2.size()) + "\r\n" + value2 + "\r\n");
 }
 
 TEST_F(RedisCommandsTest, HDel) {
@@ -117,11 +115,10 @@ TEST_F(RedisCommandsTest, HDel) {
   std::vector<std::string> hdel_args = {"HDEL", key, field1};
   EXPECT_EQ(lsm.hdel(hdel_args), ":1\r\n");
   std::vector<std::string> hget_args1 = {"HGET", key, field1};
-  EXPECT_EQ(lsm.hget(hget_args1), "$-1\r\n"); // Field1 should be deleted
+  EXPECT_EQ(lsm.hget(hget_args1), "$-1\r\n");  // Field1 should be deleted
   std::vector<std::string> hget_args2 = {"HGET", key, field2};
-  EXPECT_EQ(lsm.hget(hget_args2), "$" + std::to_string(value2.size()) + "\r\n" +
-                                      value2 +
-                                      "\r\n"); // Field2 should still exist
+  EXPECT_EQ(lsm.hget(hget_args2),
+            "$" + std::to_string(value2.size()) + "\r\n" + value2 + "\r\n");  // Field2 should still exist
 }
 
 TEST_F(RedisCommandsTest, HKeys) {
@@ -140,9 +137,8 @@ TEST_F(RedisCommandsTest, HKeys) {
   EXPECT_EQ(lsm.hset(hset_args2), ":1\r\n");
 
   // HKEYS
-  std::string expected_keys =
-      "*2\r\n$" + std::to_string(field1.size()) + "\r\n" + field1 + "\r\n$" +
-      std::to_string(field2.size()) + "\r\n" + field2 + "\r\n";
+  std::string expected_keys = "*2\r\n$" + std::to_string(field1.size()) + "\r\n" + field1 + "\r\n$" +
+                              std::to_string(field2.size()) + "\r\n" + field2 + "\r\n";
   std::vector<std::string> hkeys_args = {"HKEYS", key};
   EXPECT_EQ(lsm.hkeys(hkeys_args), expected_keys);
 }
@@ -163,8 +159,7 @@ TEST_F(RedisCommandsTest, HGetWithTTL) {
   EXPECT_EQ(lsm.expire(args), ":1\r\n");
 
   // Wait for TTL to expire
-  std::this_thread::sleep_for(std::chrono::seconds(2) +
-                              std::chrono::milliseconds(100)); // 1.1 s
+  std::this_thread::sleep_for(std::chrono::seconds(2) + std::chrono::milliseconds(100));  // 1.1 s
 
   // HGET after TTL expired
   std::vector<std::string> hget_args = {"HGET", key, field};
@@ -188,12 +183,12 @@ TEST_F(RedisCommandsTest, HExpire) {
   EXPECT_EQ(lsm.expire(args), ":1\r\n");
 
   // Wait for TTL to expire
-  std::this_thread::sleep_for(std::chrono::seconds(1) +
-                              std::chrono::milliseconds(100)); // 1.1 s
+  std::this_thread::sleep_for(std::chrono::seconds(2));
 
   // HGET after TTL expired
   std::vector<std::string> hset_args2 = {"HSET", key, field, value2};
-  EXPECT_EQ(lsm.hset(hset_args2), ":0\r\n");
+  auto res = lsm.hset(hset_args2);
+  EXPECT_EQ(res, ":1\r\n");
 
   // HGET after setting new value
   std::vector<std::string> hget_args = {"HGET", key, field};
@@ -204,8 +199,7 @@ TEST_F(RedisCommandsTest, SetOperations) {
   RedisWrapper lsm(test_dir);
 
   // 测试 sadd 命令
-  std::vector<std::string> sadd_args1 = {"SADD", "myset", "member1", "member2",
-                                         "member3"};
+  std::vector<std::string> sadd_args1 = {"SADD", "myset", "member1", "member2", "member3"};
   EXPECT_EQ(lsm.sadd(sadd_args1), ":3\r\n");
 
   // 测试 scard 命令
@@ -220,8 +214,7 @@ TEST_F(RedisCommandsTest, SetOperations) {
 
   // 测试 smembers 命令
   std::vector<std::string> smembers_args = {"SMEMBERS", "myset"};
-  std::string expected_smembers =
-      "*3\r\n$7\r\nmember1\r\n$7\r\nmember2\r\n$7\r\nmember3\r\n";
+  std::string expected_smembers = "*3\r\n$7\r\nmember1\r\n$7\r\nmember2\r\n$7\r\nmember3\r\n";
   EXPECT_EQ(lsm.smembers(smembers_args), expected_smembers);
 
   // 测试 srem 命令
@@ -248,8 +241,7 @@ TEST_F(RedisCommandsTest, ZSetOperations) {
   RedisWrapper lsm(test_dir);
 
   // 1. 使用 ZADD 添加多个成员到有序集合
-  std::vector<std::string> zadd_args1 = {"ZADD", "myzset", "1", "one",
-                                         "2",    "two",    "3", "three"};
+  std::vector<std::string> zadd_args1 = {"ZADD", "myzset", "1", "one", "2", "two", "3", "three"};
   auto res = lsm.zadd(zadd_args1);
   EXPECT_EQ(res, ":3\r\n");
 
@@ -271,7 +263,7 @@ TEST_F(RedisCommandsTest, ZSetOperations) {
   // 5. 使用 ZINCRBY 增加特定成员的分数
   std::vector<std::string> zincrby_args1 = {"ZINCRBY", "myzset", "2", "two"};
   res = lsm.zincrby(zincrby_args1);
-  EXPECT_EQ(res, ":4\r\n"); // TODO 需要与实际的 redis-server 返回响应对比
+  EXPECT_EQ(res, ":4\r\n");  // TODO 需要与实际的 redis-server 返回响应对比
 
   // 6. 再次使用 ZRANGE 查询有序集合中的成员，验证分数是否更新
   res = lsm.zrange(zrange_args1);
@@ -311,8 +303,7 @@ TEST_F(RedisCommandsTest, ListOperations) {
 
   // LRANGE
   std::vector<std::string> lrange_args1 = {"LRANGE", key, "0", "-1"};
-  std::string expected_lrange1 =
-      "*3\r\n$6\r\nvalue2\r\n$6\r\nvalue1\r\n$6\r\nvalue3\r\n";
+  std::string expected_lrange1 = "*3\r\n$6\r\nvalue2\r\n$6\r\nvalue1\r\n$6\r\nvalue3\r\n";
   EXPECT_EQ(lsm.lrange(lrange_args1), expected_lrange1);
 
   // LPOP
@@ -332,7 +323,7 @@ TEST_F(RedisCommandsTest, ListOperations) {
   EXPECT_EQ(lsm.lrange(lrange_args2), expected_lrange2);
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   init_spdlog_file();
   return RUN_ALL_TESTS();

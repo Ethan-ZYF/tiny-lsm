@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 #include <filesystem>
 #include "../include/config/config.h"
-#include "../include/consts.h"
 #include "../include/logger/logger.h"
 #include "../include/sst/sst.h"
 #include "../include/sst/sst_iterator.h"

@@ -27,7 +27,6 @@
 #include <utility>
 #include <vector>
 #include "../../include/config/config.h"
-#include "../../include/consts.h"
 #include "../../include/logger/logger.h"
 #include "../../include/lsm/level_iterator.h"
 #include "../../include/sst/concact_iterator.h"
@@ -108,17 +107,23 @@ LSMEngine::LSMEngine(std::string path) : data_dir(path) {
       // Load SST file with exclusive lock during initialization
       std::unique_lock<std::shared_mutex> lock(ssts_mtx);  // Write lock
 
-      next_sst_id = std::max(sst_id, next_sst_id);     // Track the maximum SST ID encountered
-      cur_max_level = std::max(level, cur_max_level);  // Track the maximum level encountered
       std::string sst_path = get_sst_path(sst_id, level);
-      auto sst = SST::open(sst_id, FileObj::open(sst_path, false), block_cache);
-      spdlog::info(
-          "LSMEngine--"
-          "Loaded SST: {} successfully!",
-          sst_path);
-      ssts[sst_id] = sst;
-
-      level_sst_ids[level].push_back(sst_id);
+      try {
+        auto sst = SST::open(sst_id, FileObj::open(sst_path, false), block_cache);
+        // Only update engine state after successful open
+        next_sst_id = std::max(sst_id, next_sst_id);     // Track the maximum SST ID encountered
+        cur_max_level = std::max(level, cur_max_level);  // Track the maximum level encountered
+        spdlog::info(
+            "LSMEngine--"
+            "Loaded SST: {} successfully!",
+            sst_path);
+        ssts[sst_id] = sst;
+        level_sst_ids[level].push_back(sst_id);
+      } catch (const std::exception& e) {
+        spdlog::error("LSMEngine-- Failed to load SST '{}': {}. Skipping file.", sst_path, e.what());
+        // Skip this file and continue loading others
+        continue;
+      }
     }
 
     next_sst_id++;  // Increment to get the next available SST ID

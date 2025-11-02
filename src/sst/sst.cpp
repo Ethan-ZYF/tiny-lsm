@@ -27,7 +27,6 @@
 #include <memory>
 #include <stdexcept>
 #include "../../include/config/config.h"
-#include "../../include/consts.h"
 #include "../../include/sst/sst_iterator.h"
 
 namespace tiny_lsm {

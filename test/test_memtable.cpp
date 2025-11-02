@@ -1,4 +1,3 @@
-#include "../include/consts.h"
 #include "../include/iterator/iterator.h"
 #include "../include/logger/logger.h"
 #include "../include/memtable/memtable.h"

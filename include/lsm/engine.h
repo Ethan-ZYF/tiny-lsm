@@ -35,13 +35,13 @@ class Level_Iterator;
  */
 class LSMEngine : public std::enable_shared_from_this<LSMEngine> {
  public:
-  std::string data_dir;                                    ///< Directory path for storing data files
-  MemTable memtable;                                       ///< In-memory write buffer
+  std::string data_dir;                                   ///< Directory path for storing data files
+  MemTable memtable;                                      ///< In-memory write buffer
   std::map<size_t, std::deque<size_t>> level_sst_ids;     ///< SST file IDs organized by level
   std::unordered_map<size_t, std::shared_ptr<SST>> ssts;  ///< Map of SST file IDs to SST objects
   std::shared_mutex ssts_mtx;                             ///< Mutex for thread-safe SST access
-  std::shared_ptr<BlockCache> block_cache;               ///< Block cache for performance optimization
-  std::weak_ptr<TranManager> tran_manager;               ///< Transaction manager reference
+  std::shared_ptr<BlockCache> block_cache;                ///< Block cache for performance optimization
+  std::weak_ptr<TranManager> tran_manager;                ///< Transaction manager reference
   size_t next_sst_id = 0;                                 ///< Next available SST file ID
   size_t cur_max_level = 0;                               ///< Current maximum level number
 

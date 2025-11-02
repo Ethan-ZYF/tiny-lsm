@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iostream>
 #include <vector>
+#include "spdlog/spdlog.h"
 
 namespace tiny_lsm {
 
@@ -137,14 +138,19 @@ std::map<uint64_t, std::vector<Record>> WAL::recover(const std::string& log_dir,
 
   // 读取所有的记录
   for (const auto& wal_path : wal_paths) {
-    auto wal_file = FileObj::open(wal_path, false);
-    auto wal_records_slice = wal_file.read_to_slice(0, wal_file.size());
-    auto records = Record::decode(wal_records_slice);
-    for (const auto& record : records) {
-      if (record.getTrancId() > checkpoint_tranc_id) {
-        // 如果记录的 tranc_id 大于 checkpoint_tranc_id, 才需要尝试恢复
-        tranc_records[record.getTrancId()].push_back(record);
+    try {
+      auto wal_file = FileObj::open(wal_path, false);
+      auto wal_records_slice = wal_file.read_to_slice(0, wal_file.size());
+      auto records = Record::decode(wal_records_slice);
+      for (const auto& record : records) {
+        if (record.getTrancId() > checkpoint_tranc_id) {
+          // 如果记录的 tranc_id 大于 checkpoint_tranc_id, 才需要尝试恢复
+          tranc_records[record.getTrancId()].push_back(record);
+        }
       }
+    } catch (const std::exception& e) {
+      spdlog::error("WAL::recover - failed to read WAL file '{}': {}. Skipping.", wal_path, e.what());
+      continue;
     }
   }
 

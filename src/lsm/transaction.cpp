@@ -1,3 +1,4 @@
+#include "../../include/lsm/transaction.h"
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -8,7 +9,6 @@
 #include <thread>
 #include <vector>
 #include "../../include/lsm/engine.h"
-#include "../../include/lsm/transaction.h"
 #include "../../include/utils/files.h"
 #include "../../include/utils/set_operation.h"
 #include "spdlog/spdlog.h"
@@ -368,10 +368,27 @@ void TranManager::write_tranc_id_file() {
 }
 
 void TranManager::read_tranc_id_file() {
+  // Defensive: if file is too small (empty/corrupt), initialize defaults
+  size_t file_size = tranc_id_file_.size();
+  if (file_size < sizeof(uint64_t) * 2) {
+    spdlog::warn("TranManager--read_tranc_id_file(): tranc_id file too small ({} bytes). Initializing defaults.",
+                 file_size);
+    nextTransactionId_ = 1;
+    flushedTrancIds_.clear();
+    flushedTrancIds_.insert(0);
+    return;
+  }
+
   nextTransactionId_ = tranc_id_file_.read_uint64(0);
   uint64_t size = tranc_id_file_.read_uint64(sizeof(uint64_t));
   int offset = sizeof(uint64_t) * 2;
   for (int i = 0; i < size; i++) {
+    // check bounds before reading each uint64
+    if (offset + sizeof(uint64_t) > static_cast<int>(file_size)) {
+      spdlog::warn(
+          "TranManager--read_tranc_id_file(): tranc_id file truncated while reading flushed ids. Stopping early.");
+      break;
+    }
     uint64_t flushed_id = tranc_id_file_.read_uint64(offset);
     flushedTrancIds_.insert(flushed_id);
     offset += sizeof(uint64_t);

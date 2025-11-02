@@ -1,4 +1,3 @@
-#include "../include/consts.h"
 #include "../include/logger/logger.h"
 #include "../include/lsm/engine.h"
 #include <cstdlib>

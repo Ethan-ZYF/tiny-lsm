@@ -1,7 +1,6 @@
 #include "../include/block/block.h"
 #include "../include/block/block_iterator.h"
 #include "../include/config/config.h"
-#include "../include/consts.h"
 #include "../include/logger/logger.h"
 #include <gtest/gtest.h>
 #include <iomanip>

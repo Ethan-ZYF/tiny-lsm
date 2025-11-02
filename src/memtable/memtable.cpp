@@ -32,7 +32,6 @@
 #include <utility>
 #include <vector>
 #include "../../include/config/config.h"
-#include "../../include/consts.h"
 #include "../../include/iterator/iterator.h"
 #include "../../include/skiplist/skiplist.h"
 #include "../../include/sst/sst.h"
