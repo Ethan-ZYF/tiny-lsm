@@ -1,21 +1,8 @@
-<div style="text-align: center">
-  <img src="./doc/logo1-compact.jpg">
-</div>
-<br>
+# Tiny-LSM
 
-`Toni-LSM` is a educational project to implement a simple kv database from scratch, using lsm-tree as the storage engine. The project manager uses [xmake](https://xmake.io/). The project is inspired by [mini-lsm](https://github.com/skyzh/mini-lsm), [tinykv](https://github.com/talent-plan/tinykv) and [leveldb](https://github.com/google/leveldb). The project is partly compatible with the [Redis Resp protocol](https://redis.io/docs/latest/develop/reference/protocol-spec/), so it can be used as a redis backend and relpace `redis-server`(Just for fun 🎮).
+`Tiny-LSM` is an educational project built by [Vanilla-Beauty](https://github.com/Vanilla-Beauty/tiny-lsm) to learn about storage engines and database internals. It implements a simple key-value database from scratch using an LSM-tree (Log-Structured Merge-tree) as the storage engine. The project uses [xmake](https://xmake.io/) as the build system and is inspired by [mini-lsm](https://github.com/skyzh/mini-lsm), [tinykv](https://github.com/talent-plan/tinykv), and [leveldb](https://github.com/google/leveldb).
 
-The developing posts can be found in my [blog](https://tonixwd.github.io/categories/%E9%A1%B9%E7%9B%AE/) or [zhihu](https://www.zhihu.com/column/c_1867534978344161280). The is also a recorded video [Course](https://avo6166ew2u.feishu.cn/docx/LXmVdezdsoTBRaxC97WcHwGunOc).
-
-You can also join the QQ group 💬 for discussion: 
-
-<img src="./doc/qrcode.jpg" height="400">
-
-## 📚 New: Lab Course Released!
-
-We now offer a complete hands-on **step-by-step Lab course** designed for learners interested in building LSM-based storage engines from scratch.
-
-👉 [**Toni-LSM Lab Course**](https://tonixwd.github.io/toni-lsm/book/)
+The project is partly compatible with the [Redis Resp protocol](https://redis.io/docs/latest/develop/reference/protocol-spec/), allowing it to be used as a Redis backend to replace `redis-server` for learning and experimentation purposes.
 
 ## 📦 Build Configuration
 
@@ -120,18 +107,19 @@ Then you can use redis-cli to connect to the server:
 **The project is under development, and the current version is not stable.**
 
 # 📈 Benchmark
-We use the official tool `redis-benchmark` to test the performance of the wrapper redis server. The QPS of commonly used commands are relatively high, considering its IO between memroy and disk.
-> 🔍 The testing environment is: Win11 WSL Ubuntu 22.04, 32GB 6000 RAM, Intel 12600K. 
+We use the official tool `redis-benchmark` to test the performance of the wrapper redis server. The QPS of commonly used commands are relatively high, considering its IO between memory and disk.
+> 🔍 The testing environment is: macOS, 64GB RAM, Apple M4 Max. 
 
 ```bash
-(base) ➜  ~ redis-benchmark -h 127.0.0.1 -p 6379 -c 100 -n 100000 -q -t SET,GET,INCR,SADD,HSET,ZADD
+(base) ➜  ❯ redis-benchmark -h 127.0.0.1 -p 6379 -c 100 -n 100000 -q -t SET,GET,INCR,SADD,HSET,ZADD
 WARNING: Could not fetch server CONFIG
-SET: 142653.36 requests per second, p50=0.527 msec
-GET: 134589.50 requests per second, p50=0.503 msec
-INCR: 132802.12 requests per second, p50=0.503 msec
-SADD: 131233.59 requests per second, p50=0.519 msec
-HSET: 123456.79 requests per second, p50=0.583 msec
-ZADD: 126422.25 requests per second, p50=0.615 msec
+SET: 86206.90 requests per second, p50=0.575 msec
+GET: 89285.71 requests per second, p50=0.575 msec
+INCR: 89686.10 requests per second, p50=0.567 msec
+SADD: 88888.89 requests per second, p50=0.575 msec
+HSET: 88417.33 requests per second, p50=0.575 msec
+ZADD: 88652.48 requests per second, p50=0.575 msec
+
 ```
 > 🔍 Besides, the QPS of `lpush/rpush` is so slow that its design needs to be optimized.
 
@@ -198,39 +186,6 @@ The performance of the wrapper redis server is not very good, but it is still fa
 ## Redis Resp
 Currently, the project only supports a subset of the Redis Resp protocol. The supported commands are listed above. You can add more commands by following the existing implementations in `src/redis_wrapper/redis_wrapper.cpp`.
 
-
-
-## 🧪 SDK Development
-If you want to develop a new SDK for the project, please refer to the existing SDKs in `src/sdk/`. Curently, we only have a Python SDK. You can use build the python sdk as following:
-```bash
-cd sdk
-./build_python_sdk.sh
-```
-Then you can use the SDK in your Python code:
-```python
-import tonilsm
-
-db = tonilsm.LSM("test2_db")
-db.put(b"tomxx", b"catxx")
-db.get("tomxx")
-
-t = db.begin_tran()
-t.get('tomxx')
-t.put('tomxx','1')
-t.get('tomxx')
-t.commit()
-
-db.get("tomxx")
-```
-We welcome contributions for developing SDKs in other programming languages.
-
-# 🤝 Contribute
-If you want to contribute to the project, please check the [issues](https://github.com/ToniXWD/toni-lsm/issues). Also, you can concat me by 📧 [xwdtoni@126.com](mailto:xwdtoni@126.com)
-
-## Lab Construction
-I have a plan to make this project a step-to-step Lab like `CMU15445` or `MIT 6.824`. If you are interested in this project, please feel free to contact me by 📧 [xwdtoni@126.com](mailto:xwdtoni@126.com)
-
-Besides, the branch `lab-dev` is a development branch for the lab construction.
 
 # 📜 License
 
