@@ -33,8 +33,7 @@ struct SkipListNode {
   std::string value_;                                   ///< Value stored in the node
   uint64_t tranc_id_;                                   ///< Transaction ID
   std::vector<std::shared_ptr<SkipListNode>> forward_;  ///< Array of forward pointers to next nodes at different levels
-  std::vector<std::weak_ptr<SkipListNode>>
-      backward_;  ///< Array of backward pointers to previous nodes at different levels
+  std::vector<std::weak_ptr<SkipListNode>> backward_;   ///< Array of pointers to previous nodes at different levels
   /**
    * @brief Constructor for SkipListNode
    * @param k Key string
